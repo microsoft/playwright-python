@@ -478,6 +478,10 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BC-082` | `library/browsercontext-reuse.spec.ts` | reuse {launch, connect} › should work with routeWebSocket *(2 copies)* |
 | `BC-083` | `library/browsercontext-reuse.spec.ts` | reuse {launch, connect} › should update viewport and media *(2 copies)* |
 | `BC-084` | `library/browsercontext-basic.spec.ts` | should locate only visible elements when configured |
+| `BC-085` | `library/browsercontext-basic.spec.ts` | should not allow deviceScaleFactor with maximized viewport |
+| `BC-086` | `library/browsercontext-basic.spec.ts` | should not allow isMobile with maximized viewport |
+| `BC-087` | `library/browsercontext-basic.spec.ts` | should not allow maximized viewport in headless mode |
+| `BC-088` | `library/browsercontext-reuse.spec.ts` | reuse {launch, connect} › should restore maximized viewport after reset *(2 copies)* |
 
 ### BP — Browsers path
 
@@ -1230,6 +1234,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `CK-219` | `library/unit/clock.spec.ts` | works with slow setTimeout in busy embedder when not paused |
 | `CK-220` | `library/page-clock.spec.ts` | while on pause › should keep timers scheduled during load pending when paused |
 | `CK-221` | `library/unit/clock.spec.ts` | runFor › should wait for an in-progress timer after replay pauses the clock |
+| `CK-222` | `library/unit/clock.spec.ts` | stubTimers › should keep EventTarget methods on performance |
 
 ### CL — Click
 
@@ -3167,6 +3172,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `HA-112` | `library/har-websocket.spec.ts` | should respect PLAYWRIGHT\_HAR\_NO\_WEBSOCKET\_FRAMES |
 | `HA-113` | `library/har.spec.ts` | should store binary content with a textual mime type as base64 |
 | `HA-114` | `library/browsercontext-har.spec.ts` | should reject a malformed har.zip |
+| `HA-115` | `library/har.spec.ts` | tracing.startHar › should wait for response bodies added while flushing |
 
 ### HE — Headful
 
@@ -3188,6 +3194,11 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `HE-014` | `library/headful.spec.ts` | should click bottom row w/ infobar in OOPIF |
 | `HE-015` | `library/headful.spec.ts` | headless and headful should use same default fonts |
 | `HE-016` | `library/headful.spec.ts` | should have the same hyphen rendering on headless and headed |
+| `HE-017` | `library/headful.spec.ts` | maximized viewport › should create context in maximized window without entering fullscreen |
+| `HE-018` | `library/headful.spec.ts` | maximized viewport › should open shift-clicked links in maximized windows |
+| `HE-019` | `library/headful.spec.ts` | maximized viewport › should respect explicitly sized popup geometry |
+| `HE-020` | `library/headful.spec.ts` | maximized viewport › should override maximized viewport when resizing a page |
+| `HE-021` | `library/headful.spec.ts` | maximized viewport › should launch persistent context in maximized window |
 
 ### HS — HTTP server
 
@@ -3877,6 +3888,10 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `NA-095` | `library/browsercontext-base-url.spec.ts` | should be able to match a URL relative to its given URL with urlMatcher |
 | `NA-096` | `library/browsercontext-base-url.spec.ts` | should not construct a new URL with baseURL when a glob was used |
 | `NA-097` | `page/page-goto.spec.ts` | should navigate while a new service worker takes over |
+| `NA-098` | `page/page-goto.spec.ts` | should work with redirect chain through visited sites |
+| `NA-099` | `page/page-goto.spec.ts` | should fail request of a canceled cross-process navigation |
+| `NA-100` | `page/page-goto.spec.ts` | should report cross-process redirect chain back to the initial site |
+| `NA-101` | `page/page-goto.spec.ts` | should report cross-process redirect chain through visited {sites, sites with route} *(2 copies)* |
 
 ### NE — Network
 
@@ -5261,6 +5276,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `TV-135` | `library/snapshot-renderer.spec.ts` | stripAnsiEscapes handles common ANSI sequences after fix |
 | `TV-136` | `library/snapshot-renderer.spec.ts` | snapshot renderer selects the nearest out-of-order screencast frame |
 | `TV-137` | `library/snapshot-renderer.spec.ts` | snapshot renderer neutralizes declarative shadow roots |
+| `TV-138` | `library/snapshot-renderer.spec.ts` | snapshot renderer neutralizes link resource hints |
+| `TV-139` | `library/trace-viewer.spec.ts` | should not render link resource hints |
 
 ### TZ — Timezone
 

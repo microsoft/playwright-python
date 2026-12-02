@@ -188,7 +188,7 @@ class BrowserType(ChannelOwner):
         proxy: Optional[ProxySettings],
         downloads_path: Optional[Union[str, Path]],
         slow_mo: Optional[float],
-        viewport: Optional[ViewportSize],
+        viewport: Optional[Union[ViewportSize, Literal["maximized"]]],
         screen: Optional[ScreenSize],
         no_viewport: Optional[bool],
         ignore_https_errors: Optional[bool],

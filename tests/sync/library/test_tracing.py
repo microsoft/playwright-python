@@ -163,6 +163,12 @@ def test_TR_001_should_collect_trace_with_resources_but_no_js(
     page.keyboard.insert_text("abc")
     page.goto(server.PREFIX + "/input/fileupload.html")
     page.locator('input[type="file"]').set_input_files(assetdir / "file-to-upload.txt")
+    input = page.query_selector('input[type="file"]')
+    assert input
+    input.set_input_files(assetdir / "file-to-upload.txt")
+    page.add_locator_handler(page.locator("dialog"), lambda: None)
+    page.add_locator_handler(page.locator("dialog"), lambda: None)
+    page.remove_locator_handler(page.locator("dialog"))
     page.wait_for_timeout(2000)  # Give it some time to produce screenshots.
     page.close()
     context.tracing.stop(path=tmp_path / "trace.zip")
@@ -179,6 +185,11 @@ def test_TR_001_should_collect_trace_with_resources_but_no_js(
         'Insert "abc"',
         f"Navigate {server.HOST}/input/fileupload.html",
         """Set input files locator('input[type="file"]')""",
+        """Query selector locator('input[type="file"]')""",
+        "Set input files",
+        """Register locator handler locator('dialog')""",
+        """Register locator handler locator('dialog')""",
+        "Unregister locator handler",
         "Wait for timeout",
         "Close page",
     ]

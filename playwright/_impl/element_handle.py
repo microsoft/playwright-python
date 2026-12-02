@@ -313,7 +313,9 @@ class ElementHandle(JSHandle):
         timeout: Optional[float],
         no_wait_after: Optional[bool],
     ) -> None:
-        frame = await self.owner_frame()
+        frame = await self._wrap_api_call(
+            lambda _: self.owner_frame(), ApiCallOptions(internal=True)
+        )
         if not frame:
             raise Error("Cannot set input files to detached element")
         converted = await convert_input_files(files, frame.page.context)

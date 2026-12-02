@@ -16,6 +16,7 @@
 
 import json
 import os
+import re
 import signal
 import sys
 import time
@@ -110,7 +111,22 @@ def test_CD_001_should_connect_to_an_existing_cdp_session(
         user_data_dir, **launch_arguments, args=["--remote-debugging-port=0"]
     )
     try:
-        port = (user_data_dir / "DevToolsActivePort").read_text().splitlines()[0]
+        # The browser writes this file some time after the launch, and not atomically.
+        active_port = ""
+        # Python: expect.poll() with the upstream expectation timeout.
+        deadline = time.monotonic() + 10
+        while (
+            not re.match(r"^\d+\n/devtools/browser/.+", active_port)
+            and time.monotonic() < deadline
+        ):
+            try:
+                active_port = (user_data_dir / "DevToolsActivePort").read_text()
+            except OSError:
+                active_port = ""
+            if not re.match(r"^\d+\n/devtools/browser/.+", active_port):
+                time.sleep(0.1)
+        assert re.match(r"^\d+\n/devtools/browser/.+", active_port)
+        port = active_port.split("\n")[0]
         cdp_browser = browser_type.connect_over_cdp(
             endpoint_url=f"http://127.0.0.1:{port}/",
         )

@@ -119,7 +119,7 @@ class Browser(ChannelOwner):
 
     async def new_context(
         self,
-        viewport: Optional[ViewportSize],
+        viewport: Optional[Union[ViewportSize, Literal["maximized"]]],
         screen: Optional[ScreenSize],
         no_viewport: Optional[bool],
         ignore_https_errors: Optional[bool],
@@ -316,7 +316,7 @@ class Browser(ChannelOwner):
     @api_call(title="Create page")
     async def new_page(
         self,
-        viewport: Optional[ViewportSize],
+        viewport: Optional[Union[ViewportSize, Literal["maximized"]]],
         screen: Optional[ScreenSize],
         no_viewport: Optional[bool],
         ignore_https_errors: Optional[bool],
