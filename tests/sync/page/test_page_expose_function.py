@@ -15,12 +15,14 @@
 """Port of tests/page/page-expose-function.spec.ts."""
 
 import time
+from contextlib import suppress
 from typing import Any, Callable, Dict, List
 
 import pytest
 
 from playwright.sync_api import Error, JSHandle, Page
 from tests.server import Server, TestServerRequest
+from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
 
 
 def poll_until_equal(
@@ -310,3 +312,24 @@ def test_EF_021_expose_binding_should_work_in_parallel(
             window.bar();
         }"""
     )
+
+
+def test_EF_029_should_not_crash_when_the_page_closes_during_expose_binding(
+    page: Page, sync_gather: Callable
+) -> None:
+    errors: List[Error] = []
+
+    def expose() -> None:
+        # The binding is either installed before the page closes, or the call fails.
+        try:
+            page.expose_binding("foo", lambda source: None)
+        except Error as error:
+            errors.append(error)
+
+    def close() -> None:
+        with suppress(Error):
+            page.evaluate("() => window.close()")
+
+    sync_gather(expose, close)
+    if errors:
+        assert TARGET_CLOSED_ERROR_MESSAGE in errors[0].message

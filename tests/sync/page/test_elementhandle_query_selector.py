@@ -14,6 +14,8 @@
 
 """Port of tests/page/elementhandle-query-selector.spec.ts."""
 
+import pytest
+
 from playwright.sync_api import Page
 from tests.server import Server
 
@@ -42,7 +44,12 @@ def test_EH_068_should_return_null_for_non_existing_element(page: Page) -> None:
     assert second is None
 
 
-def test_EH_069_should_work_for_adopted_elements(page: Page, server: Server) -> None:
+def test_EH_069_should_work_for_adopted_elements(
+    page: Page, server: Server, browser_name: str
+) -> None:
+    if browser_name == "chromium":
+        pytest.skip("fixme: https://issues.chromium.org/u/1/issues/513824372")
+
     page.goto(server.EMPTY_PAGE)
     with page.expect_popup() as popup_info:
         page.evaluate("url => window['__popup'] = window.open(url)", server.EMPTY_PAGE)

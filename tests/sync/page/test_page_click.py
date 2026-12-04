@@ -199,6 +199,30 @@ def test_CL_015_should_click_when_one_of_inline_box_children_is_outside_of_viewp
     assert page.evaluate("CLICKED") == 42
 
 
+def test_CL_123_should_click_an_inline_element_when_its_first_child_is_visually_hidden(
+    page: Page,
+) -> None:
+    # The hidden child is 1x1, it is above the box of the span and it does not receive pointer events.
+    page.set_content(
+        """
+    <style>
+    i {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    </style>
+    <p style="line-height: 27px">
+      Before <span onclick='window.CLICKED = 42;'><i>woof</i><b>doggo</b></span> after
+    </p>
+  """
+    )
+    page.click("span")
+    assert page.evaluate("CLICKED") == 42
+
+
 def test_CL_016_should_select_the_text_by_triple_clicking(
     page: Page, server: Server
 ) -> None:

@@ -22,7 +22,7 @@ from typing import Any, Callable, List
 
 import pytest
 
-from playwright.sync_api import Browser, BrowserContext, Error, Playwright
+from playwright.sync_api import Browser, BrowserContext, Error, Playwright, expect
 from tests.server import Server
 from tests.utils import must
 
@@ -243,3 +243,16 @@ def test_BC_061_should_keep_selection_in_multiple_pages(
             }"""
         )
         assert range == {"rangeCount": 1, "startOffset": 6, "endOffset": 11}
+
+
+def test_BC_089_should_click_in_a_page_opened_in_the_background(
+    context_factory: Callable[..., BrowserContext],
+) -> None:
+    context = context_factory()
+    context.new_page()
+    page = context.new_page(background=True)
+    page.set_content(
+        """<button onclick="this.textContent = 'clicked'">click me</button>"""
+    )
+    page.get_by_role("button").click()
+    expect(page.get_by_role("button")).to_have_text("clicked")

@@ -121,8 +121,26 @@ def test_GE_007_should_use_context_options(browser: Browser, server: Server) -> 
     page = context.new_page()
     page.goto(server.EMPTY_PAGE)
 
-    geolocation = page.evaluate(GET_CURRENT_POSITION)
-    assert geolocation == {"latitude": 10, "longitude": 10}
+    get_geolocation = """() => new Promise((resolve, reject) => navigator.geolocation.getCurrentPosition(position => {
+    resolve({ latitude: position.coords.latitude, longitude: position.coords.longitude });
+  }, error => reject(new Error(error.message)), { timeout: 5000 }))"""
+    assert page.evaluate(get_geolocation) == {"latitude": 10, "longitude": 10}
+
+    page.evaluate(
+        """async url => {
+    const iframe = document.createElement('iframe');
+    iframe.allow = 'geolocation';
+    iframe.src = url;
+    document.body.appendChild(iframe);
+    await new Promise(resolve => iframe.onload = resolve);
+  }""",
+        server.CROSS_PROCESS_PREFIX + "/empty.html",
+    )
+    assert page.frames[1].evaluate(get_geolocation) == {"latitude": 10, "longitude": 10}
+    context.set_geolocation({"latitude": 20, "longitude": 20})
+    assert page.frames[1].evaluate(get_geolocation) == {"latitude": 20, "longitude": 20}
+    page.locator("iframe").evaluate("iframe => iframe.remove()")
+    assert page.evaluate(get_geolocation) == {"latitude": 20, "longitude": 20}
     context.close()
 
 

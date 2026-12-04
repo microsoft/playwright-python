@@ -1650,3 +1650,53 @@ async def test_HA_065_tracing_start_har_should_record_mixed_case_request_content
     log = json.loads(resources["har.har"])["log"]
     entry = next(e for e in log["entries"] if e["request"]["url"].endswith("/post"))
     assert entry["request"]["postData"]["mimeType"] == "application/json"
+
+
+async def test_HA_066_tracing_start_har_should_record_a_har_with_resources_dir(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    context = await context_factory()
+    har_path = tmp_path / "tracing.har"
+    resources_dir = tmp_path / "har-resources"
+    # Relative paths resolve against the current directory.
+    await context.tracing.start_har(
+        os.path.relpath(har_path),
+        content="attach",
+        resources_dir=os.path.relpath(resources_dir),
+    )
+    page = await context.new_page()
+    await page.goto(server.PREFIX + "/one-style.html")
+    await context.tracing.stop_har()
+    await context.close()
+
+    log = json.loads(har_path.read_text())["log"]
+    style_entry = next(
+        entry
+        for entry in log["entries"]
+        if entry["request"]["url"].endswith("/one-style.css")
+    )
+    file = style_entry["response"]["content"]["_file"]
+    assert file
+    # _file is relative to the har file directory.
+    resource_path = (har_path.parent / file).resolve()
+    assert str(resource_path).startswith(str(resources_dir) + os.sep)
+    assert resource_path.exists()
+    assert "pink" in resource_path.read_text()
+
+
+async def test_HA_067_tracing_start_har_should_reject_resources_dir_together_with_a_zip_har_file(
+    context_factory: Callable[..., Awaitable[BrowserContext]], tmp_path: Path
+) -> None:
+    context = await context_factory()
+    har_path = tmp_path / "tracing.har.zip"
+    resources_dir = tmp_path / "har-resources"
+    with pytest.raises(
+        Error,
+        match=r"resourcesDir option is not compatible with a \.zip har file",
+    ):
+        await context.tracing.start_har(
+            har_path, content="attach", resources_dir=resources_dir
+        )
+    await context.close()

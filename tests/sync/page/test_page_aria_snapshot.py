@@ -1161,3 +1161,29 @@ def test_AR_171_should_include_inert_elements_and_elements_outside_of_a_modal_di
       - button "Inside"
   """,
     )
+
+
+def test_AR_173_should_snapshot_option_and_optgroup_with_label_attribute(
+    page: Page,
+) -> None:
+    page.set_content(
+        """
+    <select size=3>
+      <optgroup label="Sizes">
+        <option label="Small">S - small size</option>
+        <option label="">Medium</option>
+        <option>Large</option>
+      </optgroup>
+    </select>
+  """
+    )
+    check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - listbox:
+      - group "Sizes":
+        - option "Small"
+        - option "Medium"
+        - option "Large"
+  """,
+    )

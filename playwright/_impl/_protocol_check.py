@@ -25,7 +25,7 @@ reply is reported as well.
 """
 
 import os
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from playwright._impl._protocol import COMMANDS, EXTENDS, TYPES
 
@@ -86,37 +86,51 @@ class _Checker:
         self.errors: List[str] = []
 
     def check(self, spec: Any, value: Any, path: str) -> None:
-        if isinstance(spec, str):
-            self._check_name(spec.rstrip("?"), value, path)
-            return
-        kind = spec["type"].rstrip("?")
-        if kind == "array":
-            if not isinstance(value, list):
-                self._expected("array", value, path)
-                return
-            for index, item in enumerate(value):
-                self.check(spec["items"], item, f"{path}[{index}]")
-        elif kind == "enum":
-            if value not in spec["literals"]:
-                literals = "|".join(spec["literals"])
-                self.errors.append(
-                    f"{path}: expected one of ({literals}), got {value!r}"
+        # Python only: walk with a stack so nested arguments do not exhaust the
+        # Python call stack while checking their serialized protocol form.
+        pending: List[Tuple[Any, Any, str]] = [(spec, value, path)]
+        while pending:
+            spec, value, path = pending.pop()
+            if isinstance(spec, str):
+                name = spec.rstrip("?")
+                if name in TYPES:
+                    pending.append((TYPES[name], value, path))
+                else:
+                    self._check_name(name, value, path)
+                continue
+            kind = spec["type"].rstrip("?")
+            if kind == "array":
+                if not isinstance(value, list):
+                    self._expected("array", value, path)
+                    continue
+                pending.extend(
+                    (spec["items"], item, f"{path}[{index}]")
+                    for index, item in reversed(list(enumerate(value)))
                 )
-        elif kind == "object":
-            self.check_object(spec["properties"], value, path)
+            elif kind == "enum":
+                if value not in spec["literals"]:
+                    literals = "|".join(spec["literals"])
+                    self.errors.append(
+                        f"{path}: expected one of ({literals}), got {value!r}"
+                    )
+            elif kind == "object":
+                if not isinstance(value, dict):
+                    self._expected("object", value, path)
+                    continue
+                properties = spec["properties"]
+                children = []
+                for name, child_spec in properties.items():
+                    if name in value:
+                        children.append((child_spec, value[name], f"{path}.{name}"))
+                    elif not _is_optional(child_spec):
+                        self.errors.append(f"{path}.{name}: missing")
+                for name in value:
+                    if name not in properties:
+                        self.errors.append(f"{path}.{name}: unknown")
+                pending.extend(reversed(children))
 
     def check_object(self, properties: Dict[str, Any], value: Any, path: str) -> None:
-        if not isinstance(value, dict):
-            self._expected("object", value, path)
-            return
-        for name, spec in properties.items():
-            if name in value:
-                self.check(spec, value[name], f"{path}.{name}")
-            elif not _is_optional(spec):
-                self.errors.append(f"{path}.{name}: missing")
-        for name in value:
-            if name not in properties:
-                self.errors.append(f"{path}.{name}: unknown")
+        self.check({"type": "object", "properties": properties}, value, path)
 
     def _check_name(self, name: str, value: Any, path: str) -> None:
         if name == "json":
@@ -139,7 +153,7 @@ class _Checker:
         elif name == "Channel" or name in COMMANDS:
             self._check_channel(name, value, path)
         else:
-            self.check(TYPES[name], value, path)
+            raise KeyError(name)
 
     def _check_channel(self, name: str, value: Any, path: str) -> None:
         if not isinstance(value, dict) or not isinstance(value.get("guid"), str):

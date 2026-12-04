@@ -503,6 +503,12 @@ def test_WO_022_should_support_offline(
     )
     page.context.set_offline(False)
     expect_poll(page, lambda: worker.evaluate("() => navigator.onLine"), True)
+    assert (
+        worker.evaluate(
+            "() => fetch('/one-style.css').then(response => response.status, e => 'error')"
+        )
+        == 200
+    )
 
 
 def test_WO_023_should_resolve_worker_script_all_headers_in_main_frame(

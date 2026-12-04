@@ -16,9 +16,8 @@
 
 Python: the snapshots option of start() is three options, snapshots (dom),
 aria_snapshots and screen_snapshots, as the object form is not in the Python API.
-The _coverage option of start() and the resourcesDir option of start_har() are
-JavaScript only. A path can be a pathlib.Path, and a regular expression is a
-re.Pattern, whose flags are sent in the JS letters.
+The _coverage option of start() is JavaScript only. A path can be a pathlib.Path,
+and a regular expression is a re.Pattern, whose flags are sent in the JS letters.
 """
 
 import asyncio
@@ -60,9 +59,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 
 class _HarRecorder(TypedDict):
-    # Python: the { path, resourcesDir } object of _harRecorders, without the
-    # resourcesDir option, which is JavaScript only.
+    # Python: the { path, resourcesDir } object of _harRecorders.
     path: str
+    resources_dir: Optional[str]
 
 
 class Tracing(ChannelOwner):
@@ -187,11 +186,12 @@ class Tracing(ChannelOwner):
         content: Optional[Literal["attach", "embed", "omit"]],
         mode: Optional[Literal["full", "minimal"]],
         url_filter: Optional[Union[str, Pattern[str]]],
+        resources_dir: Optional[Union[str, Path]],
     ) -> DisposableStub:
         if self._har_id:
             raise Error("HAR recording has already been started")
-        # Not ported: the check of the resourcesDir option against a .zip har file;
-        # the option is JavaScript only.
+        if resources_dir and re.search(r"\.zip$", str(path), re.IGNORECASE):
+            raise Error("resourcesDir option is not compatible with a .zip har file")
         default_content: Literal["attach", "embed"] = (
             "attach" if re.search(r"\.zip$", str(path), re.IGNORECASE) else "embed"
         )
@@ -201,6 +201,7 @@ class Tracing(ChannelOwner):
             url=url_filter,
             update_content=content if content is not None else default_content,
             update_mode=mode if mode is not None else "full",
+            resources_dir=resources_dir,
         )
         return DisposableStub(lambda: self.stop_har(), self)
 
@@ -219,9 +220,10 @@ class Tracing(ChannelOwner):
         url: Optional[Union[str, Pattern[str]]],
         update_content: Optional[Literal["attach", "embed", "omit"]],
         update_mode: Optional[Literal["minimal", "full"]],
+        resources_dir: Optional[Union[str, Path]],
     ) -> str:
-        # Not ported: the resourcesDir option; it is JavaScript only.
         har = os.path.abspath(har)
+        resources_dir = os.path.abspath(resources_dir) if resources_dir else None
         is_zip = bool(re.search(r"\.zip$", har, re.IGNORECASE))
         options: Dict[str, Any] = {
             "content": update_content if update_content is not None else "attach",
@@ -233,6 +235,7 @@ class Tracing(ChannelOwner):
             ),
             "mode": update_mode if update_mode is not None else "minimal",
             "harPath": None if is_zip else har,
+            "resourcesDir": resources_dir,
         }
         har_id = (
             await self._channel.harStart(
@@ -241,7 +244,7 @@ class Tracing(ChannelOwner):
                 timeout=NO_TIMEOUT,
             )
         )["harId"]
-        self._har_recorders[har_id] = {"path": har}
+        self._har_recorders[har_id] = {"path": har, "resources_dir": resources_dir}
         return har_id
 
     async def _export_har(self, har_id: str) -> None:
@@ -293,7 +296,7 @@ class Tracing(ChannelOwner):
             {
                 "zipFile": har_params["path"] + ".tmp",
                 "harFile": har_params["path"],
-                # Not ported: resourcesDir, a JavaScript only option.
+                "resourcesDir": har_params["resources_dir"],
             }
         )
         await artifact.delete()

@@ -16,6 +16,8 @@
 
 import asyncio
 
+import pytest
+
 from playwright.async_api import Page
 from tests.server import Server
 
@@ -45,8 +47,11 @@ async def test_EH_068_should_return_null_for_non_existing_element(page: Page) ->
 
 
 async def test_EH_069_should_work_for_adopted_elements(
-    page: Page, server: Server
+    page: Page, server: Server, browser_name: str
 ) -> None:
+    if browser_name == "chromium":
+        pytest.skip("fixme: https://issues.chromium.org/u/1/issues/513824372")
+
     await page.goto(server.EMPTY_PAGE)
     async with page.expect_popup() as popup_info:
         await page.evaluate(

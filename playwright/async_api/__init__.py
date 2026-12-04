@@ -68,6 +68,7 @@ from playwright.async_api._generated import (
 
 ChromiumBrowserContext = BrowserContext
 
+ConnectLaunchOptions = playwright._impl._api_structures.ConnectLaunchOptions
 Cookie = playwright._impl._api_structures.Cookie
 FilePayload = playwright._impl._api_structures.FilePayload
 FormData = playwright._impl._form_data.FormData
@@ -219,6 +220,7 @@ __all__ = [
     "CDPSession",
     "ChromiumBrowserContext",
     "ConsoleMessage",
+    "ConnectLaunchOptions",
     "Cookie",
     "Dialog",
     "Download",
