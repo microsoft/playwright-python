@@ -674,6 +674,7 @@ class Page(ChannelOwner):
                 )
             )
 
+    @api_call()
     async def remove_locator_handler(self, locator: "Locator") -> None:
         # Python: a dict can not change while it is iterated; a Map can.
         for uid, data in list(self._locator_handlers.items()):

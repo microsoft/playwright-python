@@ -302,8 +302,8 @@ class AndroidDeviceChannel(Channel):
 
     def launchBrowser(
         self,
-        noDefaultViewport: Optional[bool],
         viewport: Optional[channels.AndroidDeviceLaunchBrowserParamsViewport],
+        viewportMode: Optional[Literal["none", "maximized", "fixed"]],
         screen: Optional[channels.AndroidDeviceLaunchBrowserParamsScreen],
         ignoreHTTPSErrors: Optional[bool],
         clientCertificates: Optional[
@@ -344,8 +344,8 @@ class AndroidDeviceChannel(Channel):
         return self._call(
             "launchBrowser",
             {
-                "noDefaultViewport": noDefaultViewport,
                 "viewport": viewport,
+                "viewportMode": viewportMode,
                 "screen": screen,
                 "ignoreHTTPSErrors": ignoreHTTPSErrors,
                 "clientCertificates": clientCertificates,
@@ -788,8 +788,8 @@ class BrowserChannel(Channel):
 
     def newContext(
         self,
-        noDefaultViewport: Optional[bool],
         viewport: Optional[channels.BrowserNewContextParamsViewport],
+        viewportMode: Optional[Literal["none", "maximized", "fixed"]],
         screen: Optional[channels.BrowserNewContextParamsScreen],
         ignoreHTTPSErrors: Optional[bool],
         clientCertificates: Optional[
@@ -829,8 +829,8 @@ class BrowserChannel(Channel):
         return self._call(
             "newContext",
             {
-                "noDefaultViewport": noDefaultViewport,
                 "viewport": viewport,
+                "viewportMode": viewportMode,
                 "screen": screen,
                 "ignoreHTTPSErrors": ignoreHTTPSErrors,
                 "clientCertificates": clientCertificates,
@@ -868,8 +868,8 @@ class BrowserChannel(Channel):
 
     def newContextForReuse(
         self,
-        noDefaultViewport: Optional[bool],
         viewport: Optional[channels.BrowserNewContextForReuseParamsViewport],
+        viewportMode: Optional[Literal["none", "maximized", "fixed"]],
         screen: Optional[channels.BrowserNewContextForReuseParamsScreen],
         ignoreHTTPSErrors: Optional[bool],
         clientCertificates: Optional[
@@ -909,8 +909,8 @@ class BrowserChannel(Channel):
         return self._call(
             "newContextForReuse",
             {
-                "noDefaultViewport": noDefaultViewport,
                 "viewport": viewport,
+                "viewportMode": viewportMode,
                 "screen": screen,
                 "ignoreHTTPSErrors": ignoreHTTPSErrors,
                 "clientCertificates": clientCertificates,
@@ -1774,8 +1774,8 @@ class BrowserTypeChannel(Channel):
         chromiumSandbox: Optional[bool],
         firefoxUserPrefs: Optional[Any],
         cdpPort: Optional[int],
-        noDefaultViewport: Optional[bool],
         viewport: Optional[channels.BrowserTypeLaunchPersistentContextParamsViewport],
+        viewportMode: Optional[Literal["none", "maximized", "fixed"]],
         screen: Optional[channels.BrowserTypeLaunchPersistentContextParamsScreen],
         ignoreHTTPSErrors: Optional[bool],
         clientCertificates: Optional[
@@ -1838,8 +1838,8 @@ class BrowserTypeChannel(Channel):
                 "chromiumSandbox": chromiumSandbox,
                 "firefoxUserPrefs": firefoxUserPrefs,
                 "cdpPort": cdpPort,
-                "noDefaultViewport": noDefaultViewport,
                 "viewport": viewport,
+                "viewportMode": viewportMode,
                 "screen": screen,
                 "ignoreHTTPSErrors": ignoreHTTPSErrors,
                 "clientCertificates": clientCertificates,

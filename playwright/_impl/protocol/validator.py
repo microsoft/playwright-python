@@ -233,13 +233,13 @@ scheme["AndroidDeviceInputDragResult"] = t_optional(t_object({}))
 scheme["AndroidDeviceLaunchBrowserParams"] = t_object(
     {},
     {
-        "noDefaultViewport": t_boolean,
         "viewport": t_object(
             {
                 "width": t_int,
                 "height": t_int,
             }
         ),
+        "viewportMode": t_enum(["none", "maximized", "fixed"]),
         "screen": t_object(
             {
                 "width": t_int,
@@ -697,13 +697,13 @@ scheme["BrowserDefaultUserAgentForTestResult"] = t_object(
 scheme["BrowserNewContextParams"] = t_object(
     {},
     {
-        "noDefaultViewport": t_boolean,
         "viewport": t_object(
             {
                 "width": t_int,
                 "height": t_int,
             }
         ),
+        "viewportMode": t_enum(["none", "maximized", "fixed"]),
         "screen": t_object(
             {
                 "width": t_int,
@@ -823,13 +823,13 @@ scheme["BrowserNewContextResult"] = t_object(
 scheme["BrowserNewContextForReuseParams"] = t_object(
     {},
     {
-        "noDefaultViewport": t_boolean,
         "viewport": t_object(
             {
                 "width": t_int,
                 "height": t_int,
             }
         ),
+        "viewportMode": t_enum(["none", "maximized", "fixed"]),
         "screen": t_object(
             {
                 "width": t_int,
@@ -981,13 +981,13 @@ scheme["BrowserContextInitializer"] = t_object(
         "options": t_object(
             {},
             {
-                "noDefaultViewport": t_boolean,
                 "viewport": t_object(
                     {
                         "width": t_int,
                         "height": t_int,
                     }
                 ),
+                "viewportMode": t_enum(["none", "maximized", "fixed"]),
                 "screen": t_object(
                     {
                         "width": t_int,
@@ -1633,13 +1633,13 @@ scheme["BrowserTypeLaunchPersistentContextParams"] = t_object(
         "chromiumSandbox": t_boolean,
         "firefoxUserPrefs": t_any,
         "cdpPort": t_int,
-        "noDefaultViewport": t_boolean,
         "viewport": t_object(
             {
                 "width": t_int,
                 "height": t_int,
             }
         ),
+        "viewportMode": t_enum(["none", "maximized", "fixed"]),
         "screen": t_object(
             {
                 "width": t_int,

@@ -528,10 +528,13 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "inputSwipe": {"segments": {"type": "array", "items": "Point"}, "steps": "int"},
         "inputDrag": {"from": "Point", "to": "Point", "steps": "int"},
         "launchBrowser": {
-            "noDefaultViewport": "boolean?",
             "viewport": {
                 "type": "object?",
                 "properties": {"width": "int", "height": "int"},
+            },
+            "viewportMode": {
+                "type": "enum?",
+                "literals": ["none", "maximized", "fixed"],
             },
             "screen": {
                 "type": "object?",
@@ -716,10 +719,13 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "killForTests": {},
         "defaultUserAgentForTest": {},
         "newContext": {
-            "noDefaultViewport": "boolean?",
             "viewport": {
                 "type": "object?",
                 "properties": {"width": "int", "height": "int"},
+            },
+            "viewportMode": {
+                "type": "enum?",
+                "literals": ["none", "maximized", "fixed"],
             },
             "screen": {
                 "type": "object?",
@@ -845,10 +851,13 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
             },
         },
         "newContextForReuse": {
-            "noDefaultViewport": "boolean?",
             "viewport": {
                 "type": "object?",
                 "properties": {"width": "int", "height": "int"},
+            },
+            "viewportMode": {
+                "type": "enum?",
+                "literals": ["none", "maximized", "fixed"],
             },
             "screen": {
                 "type": "object?",
@@ -1182,10 +1191,13 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
             "chromiumSandbox": "boolean?",
             "firefoxUserPrefs": "json?",
             "cdpPort": "int?",
-            "noDefaultViewport": "boolean?",
             "viewport": {
                 "type": "object?",
                 "properties": {"width": "int", "height": "int"},
+            },
+            "viewportMode": {
+                "type": "enum?",
+                "literals": ["none", "maximized", "fixed"],
             },
             "screen": {
                 "type": "object?",

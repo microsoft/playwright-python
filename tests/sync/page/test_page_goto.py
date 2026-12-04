@@ -14,13 +14,17 @@
 
 """Port of tests/page/page-goto.spec.ts."""
 
+import asyncio
 import contextlib
+import os
+import time
 import warnings
 from pathlib import Path
 from typing import Any, Callable, List, Optional, Set, cast
 
 import pytest
 
+from playwright._impl._greenlets import wait_for_future
 from playwright.sync_api import (
     Error,
     Frame,
@@ -149,6 +153,143 @@ def test_NA_007_should_work_with_cross_process_that_fails_before_committing(
     response1.finished()
     with pytest.raises(Error):
         page.goto(server.EMPTY_PAGE)
+
+
+def test_NA_098_should_work_with_redirect_chain_through_visited_sites(
+    page: Page, server: Server, browser_channel: Optional[str]
+) -> None:
+    if os.environ.get("INSIDE_DOCKER"):
+        pytest.skip("docker does not support IPv6 by default")
+    if browser_channel == "webkit-wsl":
+        pytest.skip(
+            "WebKit on WSL does not support IPv6: https://github.com/microsoft/WSL/issues/10803"
+        )
+    third_site = f"http://[::1]:{server.PORT}"
+    server.set_redirect("/redirect1", server.CROSS_PROCESS_PREFIX + "/redirect2")
+    server.set_redirect("/redirect2", server.EMPTY_PAGE)
+    # WebKit reuses the processes of the previously visited sites for the redirects.
+    for site in [server.PREFIX, server.CROSS_PROCESS_PREFIX, third_site]:
+        must(page.goto(site + "/empty.html")).finished()
+    response = must(page.goto(third_site + "/redirect1"))
+    assert response.status == 200
+    assert page.url == server.EMPTY_PAGE
+
+
+def test_NA_099_should_fail_request_of_a_canceled_cross_process_navigation(
+    page: Page, server: Server, sync_gather: Callable[..., List[Any]]
+) -> None:
+    server.set_route("/hang.html", lambda request: None)
+    page.goto(server.EMPTY_PAGE)
+    with page.expect_event("requestfailed") as request_failed_info:
+
+        def navigate() -> Error:
+            with pytest.raises(Error) as exc_info:
+                page.goto(server.CROSS_PROCESS_PREFIX + "/hang.html")
+            return exc_info.value
+
+        def navigate_again() -> None:
+            # Python: drive the sync event loop while awaiting the server request.
+            request = asyncio.ensure_future(
+                server.wait_for_request("/hang.html"), loop=page._loop
+            )
+            wait_for_future(page._loop, page._dispatcher_fiber, request)
+            page.goto(server.PREFIX + "/title.html")
+
+        error, _ = sync_gather(navigate, navigate_again)
+    assert request_failed_info.value.url == server.CROSS_PROCESS_PREFIX + "/hang.html"
+    assert isinstance(error, Error)
+
+
+def expect_redirect_chain(
+    page: Page,
+    navigate: Callable[[], Optional[Response]],
+    urls: List[str],
+    sync_gather: Callable[..., List[Any]],
+) -> None:
+    finished: List[str] = []
+    failed: List[str] = []
+    page.on("requestfinished", lambda request: finished.append(request.url))
+    page.on("requestfailed", lambda request: failed.append(request.url))
+    response = must(navigate())
+    chain: List[Request] = []
+    request: Optional[Request] = response.request
+    while request:
+        chain.insert(0, request)
+        request = request.redirected_from
+    assert [request.url for request in chain] == urls
+    statuses = sync_gather(
+        *(lambda request=request: must(request.response()).status for request in chain)
+    )
+    assert statuses == [302 for _ in urls[1:]] + [200]
+    # Python: expect.poll() with the upstream expectation timeout.
+    deadline = time.monotonic() + 10
+    while [url for url in urls if url not in finished] and time.monotonic() < deadline:
+        page.wait_for_timeout(100)
+    assert [url for url in urls if url not in finished] == []
+    assert failed == []
+
+
+def test_NA_100_should_report_cross_process_redirect_chain_back_to_the_initial_site(
+    page: Page, server: Server, sync_gather: Callable[..., List[Any]]
+) -> None:
+    server.set_redirect("/redirect1", server.CROSS_PROCESS_PREFIX + "/redirect2")
+    server.set_redirect("/redirect2", server.EMPTY_PAGE)
+    # WebKit reuses the process of the previously visited site for the redirect.
+    must(page.goto(server.CROSS_PROCESS_PREFIX + "/empty.html")).finished()
+    must(page.goto(server.PREFIX + "/title.html")).finished()
+    expect_redirect_chain(
+        page,
+        lambda: page.goto(server.PREFIX + "/redirect1"),
+        [
+            server.PREFIX + "/redirect1",
+            server.CROSS_PROCESS_PREFIX + "/redirect2",
+            server.EMPTY_PAGE,
+        ],
+        sync_gather,
+    )
+
+
+@pytest.mark.parametrize("with_route", [False, True])
+def test_NA_101_should_report_cross_process_redirect_chain_through_visited(
+    page: Page,
+    server: Server,
+    browser_channel: Optional[str],
+    with_route: bool,
+    sync_gather: Callable[..., List[Any]],
+) -> None:
+    if os.environ.get("INSIDE_DOCKER"):
+        pytest.skip("docker does not support IPv6 by default")
+    if browser_channel == "webkit-wsl":
+        pytest.skip(
+            "WebKit on WSL does not support IPv6: https://github.com/microsoft/WSL/issues/10803"
+        )
+    third_site = f"http://[::1]:{server.PORT}"
+    server.set_redirect("/redirect1", server.CROSS_PROCESS_PREFIX + "/redirect2")
+    server.set_redirect("/redirect2", server.EMPTY_PAGE)
+    # WebKit reuses the processes of the previously visited sites for the redirects.
+    for site in [server.PREFIX, server.CROSS_PROCESS_PREFIX, third_site]:
+        must(page.goto(site + "/empty.html")).finished()
+    routed: List[str] = []
+    if with_route:
+
+        def handle(route: Route) -> None:
+            routed.append(route.request.url)
+            route.continue_()
+
+        page.route("**/*", handle)
+    expect_redirect_chain(
+        page,
+        lambda: page.goto(third_site + "/redirect1"),
+        [
+            third_site + "/redirect1",
+            server.CROSS_PROCESS_PREFIX + "/redirect2",
+            server.EMPTY_PAGE,
+        ],
+        sync_gather,
+    )
+    # Redirects are not intercepted.
+    if with_route:
+        assert routed == [third_site + "/redirect1"]
 
 
 def serve_coop_page(request: TestServerRequest) -> None:

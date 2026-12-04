@@ -1450,7 +1450,9 @@ class Browser(SyncContextManager):
         strict_selectors: typing.Optional[bool] = None,
         timezone_id: typing.Optional[str] = None,
         user_agent: typing.Optional[str] = None,
-        viewport: typing.Optional[ViewportSize] = None,
+        viewport: typing.Optional[
+            typing.Union[Literal["maximized"], ViewportSize]
+        ] = None,
     ) -> "BrowserContext":
         """Browser.new_context
 
@@ -1610,9 +1612,19 @@ class Browser(SyncContextManager):
             for a list of supported timezone IDs. Defaults to the system timezone.
         user_agent : Union[str, None]
             Specific user agent to use in this context.
-        viewport : Union[{width: int, height: int}, None]
+        viewport : Union["maximized", {width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
-            viewport. Learn more about [viewport emulation](../emulation.md#viewport).
+            viewport. Learn more about [viewport emulation](../emulation.md#viewport). Use `viewport="maximized"` to disable
+            viewport emulation and maximize native browser windows.  This is only supported in headed mode and does not enter
+            fullscreen mode or trigger the web Fullscreen API.
+
+            On Linux with X11, native window maximization requires a window manager.  Xvfb alone does not provide one.  Use a
+            fixed viewport if you need consistent page dimensions without a window manager.
+
+            **NOTE** The `no_viewport=True` and `viewport="maximized"` values opt out from the default presets and make
+            viewport depend on the host window size defined by the operating system.  It makes the execution of the tests
+            non-deterministic.
+
 
         Returns
         -------
@@ -1712,7 +1724,9 @@ class Browser(SyncContextManager):
         strict_selectors: typing.Optional[bool] = None,
         timezone_id: typing.Optional[str] = None,
         user_agent: typing.Optional[str] = None,
-        viewport: typing.Optional[ViewportSize] = None,
+        viewport: typing.Optional[
+            typing.Union[Literal["maximized"], ViewportSize]
+        ] = None,
     ) -> "Page":
         """Browser.new_page
 
@@ -1856,9 +1870,19 @@ class Browser(SyncContextManager):
             for a list of supported timezone IDs. Defaults to the system timezone.
         user_agent : Union[str, None]
             Specific user agent to use in this context.
-        viewport : Union[{width: int, height: int}, None]
+        viewport : Union["maximized", {width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
-            viewport. Learn more about [viewport emulation](../emulation.md#viewport).
+            viewport. Learn more about [viewport emulation](../emulation.md#viewport). Use `viewport="maximized"` to disable
+            viewport emulation and maximize native browser windows.  This is only supported in headed mode and does not enter
+            fullscreen mode or trigger the web Fullscreen API.
+
+            On Linux with X11, native window maximization requires a window manager.  Xvfb alone does not provide one.  Use a
+            fixed viewport if you need consistent page dimensions without a window manager.
+
+            **NOTE** The `no_viewport=True` and `viewport="maximized"` values opt out from the default presets and make
+            viewport depend on the host window size defined by the operating system.  It makes the execution of the tests
+            non-deterministic.
+
 
         Returns
         -------
@@ -3976,6 +4000,8 @@ class BrowserType(SyncBase):
             - `x-playwright-extension-tab-group-color` - the color of the tab group: `green`, `blue`, `purple`, `orange`,
               `pink`, `cyan`, `yellow` or `red`.
             - `x-playwright-extension-background` - pass `true` to keep the tabs from becoming active.
+            - `x-playwright-extension-close-tabs-on-disconnect` - pass `true` to close the tabs of the connection when the
+              client disconnects. This includes the tabs that the user picked for the connection.
         is_local : Union[bool, None]
             Tells Playwright that it runs on the same host as the CDP server. It will enable certain optimizations that rely
             upon the file system being the same between Playwright and the Browser.
@@ -4232,7 +4258,9 @@ class BrowserType(SyncBase):
         timezone_id: typing.Optional[str] = None,
         traces_dir: typing.Optional[typing.Union[str, pathlib.Path]] = None,
         user_agent: typing.Optional[str] = None,
-        viewport: typing.Optional[ViewportSize] = None,
+        viewport: typing.Optional[
+            typing.Union[Literal["maximized"], ViewportSize]
+        ] = None,
     ) -> "BrowserContext":
         """BrowserType.launch_persistent_context
 
@@ -4442,9 +4470,19 @@ class BrowserType(SyncBase):
             If specified, traces are saved into this directory.
         user_agent : Union[str, None]
             Specific user agent to use in this context.
-        viewport : Union[{width: int, height: int}, None]
+        viewport : Union["maximized", {width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
-            viewport. Learn more about [viewport emulation](../emulation.md#viewport).
+            viewport. Learn more about [viewport emulation](../emulation.md#viewport). Use `viewport="maximized"` to disable
+            viewport emulation and maximize native browser windows.  This is only supported in headed mode and does not enter
+            fullscreen mode or trigger the web Fullscreen API.
+
+            On Linux with X11, native window maximization requires a window manager.  Xvfb alone does not provide one.  Use a
+            fixed viewport if you need consistent page dimensions without a window manager.
+
+            **NOTE** The `no_viewport=True` and `viewport="maximized"` values opt out from the default presets and make
+            viewport depend on the host window size defined by the operating system.  It makes the execution of the tests
+            non-deterministic.
+
 
         Returns
         -------
@@ -17242,7 +17280,7 @@ class Page(SyncContextManager):
 
         ```py
         with page.expect_event(\"framenavigated\") as event_info:
-            page.get_by_role(\"button\")
+            page.get_by_role(\"button\").click()
         frame = event_info.value
         ```
 

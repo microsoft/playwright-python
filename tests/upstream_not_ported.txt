@@ -109,6 +109,7 @@ FE-046      Checks that the JavaScript client calls the data object's toJSON() s
 # library/har
 HA-066      tracing.startHar({ resourcesDir }) is not in the Python API (langs: js).
 HA-067      tracing.startHar({ resourcesDir }) is not in the Python API (langs: js).
+HA-115      Replaces the server-side response.internalBody through toImpl(context) to hold response bodies during HAR flush; the Python client can not reach server internals.
 # library/launcher
 BT-018      playwright.errors is JavaScript-only (docs langs: js); Python exports TimeoutError from the module.
 BT-020      passes __testHookGracefullyClose, a JS function, as a launch option; only an in-process server can receive it.
