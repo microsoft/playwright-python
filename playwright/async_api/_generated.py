@@ -65,6 +65,7 @@ from playwright._impl._api_structures import (
     BrowserBindResult,
     ClientCertificate,
     Clip,
+    ConnectLaunchOptions,
     Cookie,
     DebuggerLocation,
     DebuggerPausedDetails,
@@ -2758,17 +2759,22 @@ class BrowserContext(AsyncContextManager):
             await self._impl_obj.new_cdp_session(page=mapping.to_impl(page))
         )
 
-    async def new_page(self) -> "Page":
+    async def new_page(self, *, background: typing.Optional[bool] = None) -> "Page":
         """BrowserContext.new_page
 
         Creates a new page in the browser context.
+
+        Parameters
+        ----------
+        background : Union[bool, None]
+            Whether to open the page in the background, without selecting it and bringing it to front. Defaults to `false`.
 
         Returns
         -------
         Page
         """
 
-        return mapping.from_impl(await self._impl_obj.new_page())
+        return mapping.from_impl(await self._impl_obj.new_page(background=background))
 
     @typing.overload
     def on(
@@ -3568,6 +3574,33 @@ class BrowserContext(AsyncContextManager):
 
         await self._impl_obj.set_geolocation(geolocation=geolocation)
 
+    async def set_http_credentials(
+        self,
+        http_credentials: typing.Union[
+            HttpCredentials, typing.Sequence[HttpCredentials]
+        ],
+    ) -> None:
+        """BrowserContext.set_http_credentials
+
+        Sets the credentials for HTTP authentication for this browser context.
+
+        **NOTE** Browsers may cache credentials per origin after a successful authentication, so changing credentials for
+        an origin that has already been authenticated may have no effect.
+
+        Parameters
+        ----------
+        http_credentials : Union[Sequence[{username: str, password: str, origin: Union[str, None], send: Union["always", "unauthorized", None]}], {username: str, password: str, origin: Union[str, None], send: Union["always", "unauthorized", None]}]
+            Credentials for [HTTP authentication](https://developer.mozilla.org/en-US/docs/Web/HTTP/Authentication). If no
+            origin is specified, the username and password are sent to any servers upon unauthorized responses.
+
+            Pass an array to use different credentials for different origins. The first entry that matches the request origin
+            is used, and entries with no origin match any request.
+        """
+
+        await self._impl_obj.set_http_credentials(
+            http_credentials=mapping.to_impl(http_credentials)
+        )
+
     async def set_offline(self, offline: bool) -> None:
         """BrowserContext.set_offline
 
@@ -3949,6 +3982,7 @@ class BrowserType(AsyncBase):
         *,
         expose_network: typing.Optional[str] = None,
         headers: typing.Optional[typing.Dict[str, str]] = None,
+        launch_options: typing.Optional[ConnectLaunchOptions] = None,
         slow_mo: typing.Optional[float] = None,
         timeout: typing.Optional[typing.Union[float, datetime.timedelta]] = None,
     ) -> "Browser":
@@ -3979,6 +4013,10 @@ class BrowserType(AsyncBase):
                localhost.
         headers : Union[Dict[str, str], None]
             Additional HTTP headers to be sent with web socket connect request. Optional.
+        launch_options : Union[{args: Union[Sequence[str], None], artifactsDir: Union[pathlib.Path, str, None], channel: Union[str, None], chromiumSandbox: Union[bool, None], downloadsPath: Union[pathlib.Path, str, None], executablePath: Union[pathlib.Path, str, None], firefoxUserPrefs: Union[Dict[str, Union[bool, float, str]], None], headless: Union[bool, None], ignoreDefaultArgs: Union[Sequence[str], bool, None], proxy: Union[{server: str, bypass: Union[str, None], username: Union[str, None], password: Union[str, None]}, None], slowMo: Union[float, None], timeout: Union[float, None]}, None]
+            Options used to launch the browser. These options have the same meaning as the options of `browser_type.launch()`.
+            Only applies when the server launches a browser for each connection. The server ignores the options that it does
+            not allow.
         slow_mo : Union[float, None]
             Slows down Playwright operations by the specified amount of milliseconds. Useful so that you can see what is going
             on. Defaults to 0.
@@ -3995,6 +4033,7 @@ class BrowserType(AsyncBase):
                 endpoint=endpoint,
                 expose_network=expose_network,
                 headers=mapping.to_impl(headers),
+                launch_options=launch_options,
                 slow_mo=slow_mo,
                 timeout=to_milliseconds(timeout),
             )
@@ -4083,10 +4122,10 @@ class BrowserType(AsyncBase):
             upon the file system being the same between Playwright and the Browser.
         no_defaults : Union[bool, None]
             When true, Playwright will not apply its default overrides to the existing default browser context. Specifically,
-            `accept_downloads` and font families are left at the browser's settings, focus emulation is not enabled, and media
-            emulation options (such as `color_scheme`, `reduced_motion`, `forced_colors`, and `contrast`) are not applied.
-            Useful when attaching to a user's daily-driver browser where these overrides would interfere with existing browser
-            state. New contexts created via `browser.new_context()` are not affected. Defaults to `false`.
+            `accept_downloads` and font families are left at the browser's settings, and media emulation options (such as
+            `color_scheme`, `reduced_motion`, `forced_colors`, and `contrast`) are not applied. Useful when attaching to a
+            user's daily-driver browser where these overrides would interfere with existing browser state. New contexts created
+            via `browser.new_context()` are not affected. Defaults to `false`.
         slow_mo : Union[float, None]
             Slows down Playwright operations by the specified amount of milliseconds. Useful so that you can see what is going
             on. Defaults to 0.
@@ -4661,6 +4700,24 @@ class CDPSession(AsyncBase):
     @typing.overload
     def on(
         self,
+        event: Literal["event"],
+        f: typing.Callable[
+            ["typing.Dict"], "typing.Union[typing.Awaitable[None], None]"
+        ],
+    ) -> None:
+        """
+        Emitted for every CDP event received from the session. Allows subscribing to all CDP events at once without knowing
+        their names ahead of time.
+
+        **Usage**
+
+        ```py
+        session.on(\"event\", lambda event: print(\"CDP event:\", event[\"method\"], event.get(\"params\")))
+        ```"""
+
+    @typing.overload
+    def on(
+        self,
         event: str,
         f: typing.Callable[..., typing.Union[typing.Awaitable[None], None]],
     ) -> None: ...
@@ -4683,6 +4740,24 @@ class CDPSession(AsyncBase):
         """
         Emitted when the session is closed, either because the target was closed or `session.detach()` was called.
         """
+
+    @typing.overload
+    def once(
+        self,
+        event: Literal["event"],
+        f: typing.Callable[
+            ["typing.Dict"], "typing.Union[typing.Awaitable[None], None]"
+        ],
+    ) -> None:
+        """
+        Emitted for every CDP event received from the session. Allows subscribing to all CDP events at once without knowing
+        their names ahead of time.
+
+        **Usage**
+
+        ```py
+        session.on(\"event\", lambda event: print(\"CDP event:\", event[\"method\"], event.get(\"params\")))
+        ```"""
 
     @typing.overload
     def once(
@@ -10847,6 +10922,66 @@ class Locator(AsyncBase):
             )
         )
 
+    async def aria_snapshot_json(
+        self,
+        *,
+        boxes: typing.Optional[bool] = None,
+        depth: typing.Optional[int] = None,
+        mode: typing.Optional[Literal["ai", "default"]] = None,
+        timeout: typing.Optional[typing.Union[float, datetime.timedelta]] = None,
+    ) -> typing.Any:
+        """Locator.aria_snapshot_json
+
+        Captures the aria snapshot of the given element as a free form JSON object.
+
+        **Usage**
+
+        ```py
+        await page.get_by_role(\"list\").aria_snapshot_json()
+        ```
+
+        **Details**
+
+        This method returns the same tree as `locator.aria_snapshot()`, serialized as a JSON value instead of YAML markup.
+        The result is a list of nodes, each node being an object with the following properties:
+        - `role` Aria role of the element, or `\"text\"` for a static text fragment.
+        - `name` Accessible name of the element, if any.
+        - `text` Text content of the element when it is the only child, or the content of a static text fragment.
+        - `children` Child nodes and text fragments.
+        - Boolean and value properties for element state flags: `checked`, `disabled`, `expanded`, `active`, `invalid`,
+          `level`, `pressed`, `required` and `selected`.
+        - Additional element properties, for example `url` for links and `placeholder` for text boxes.
+        - `ref` Element reference for AI-optimized snapshots.
+        - `cursor` Set to `\"pointer\"` for clickable elements in AI-optimized snapshots.
+        - `box` Bounding box of the element when `boxes` is set.
+
+        Parameters
+        ----------
+        boxes : Union[bool, None]
+            When `true`, includes each element's bounding box as a `box` property with `x`, `y`, `width` and `height`.
+            Coordinates are relative to the viewport, in CSS pixels, as returned by
+            [`Element.getBoundingClientRect()`](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect).
+            Defaults to `false`.
+        depth : Union[int, None]
+            When specified, limits the depth of the snapshot.
+        mode : Union["ai", "default", None]
+            When set to `"ai"`, returns a snapshot optimized for AI consumption. Defaults to `"default"`. See details in
+            `locator.aria_snapshot()`.
+        timeout : Union[float, None]
+            Maximum time in milliseconds. Defaults to `30000` (30 seconds). Pass `0` to disable timeout. The default value can
+            be changed by using the `browser_context.set_default_timeout()` or `page.set_default_timeout()` methods.
+
+        Returns
+        -------
+        Any
+        """
+
+        return mapping.from_maybe_impl(
+            await self._impl_obj.aria_snapshot_json(
+                boxes=boxes, depth=depth, mode=mode, timeout=to_milliseconds(timeout)
+            )
+        )
+
     async def blur(
         self,
         *,
@@ -16049,6 +16184,47 @@ class Page(AsyncContextManager):
 
         return mapping.from_maybe_impl(
             await self._impl_obj.aria_snapshot(
+                boxes=boxes, depth=depth, mode=mode, timeout=to_milliseconds(timeout)
+            )
+        )
+
+    async def aria_snapshot_json(
+        self,
+        *,
+        boxes: typing.Optional[bool] = None,
+        depth: typing.Optional[int] = None,
+        mode: typing.Optional[Literal["ai", "default"]] = None,
+        timeout: typing.Optional[typing.Union[float, datetime.timedelta]] = None,
+    ) -> typing.Any:
+        """Page.aria_snapshot_json
+
+        Captures the aria snapshot of the page as a free form JSON object. Returns the same tree as `page.aria_snapshot()`,
+        serialized as a JSON value instead of YAML markup. See `locator.aria_snapshot_json()` for the details of the
+        format.
+
+        Parameters
+        ----------
+        boxes : Union[bool, None]
+            When `true`, includes each element's bounding box as a `box` property with `x`, `y`, `width` and `height`.
+            Coordinates are relative to the viewport, in CSS pixels, as returned by
+            [`Element.getBoundingClientRect()`](https://developer.mozilla.org/en-US/docs/Web/API/Element/getBoundingClientRect).
+            Defaults to `false`.
+        depth : Union[int, None]
+            When specified, limits the depth of the snapshot.
+        mode : Union["ai", "default", None]
+            When set to `"ai"`, returns a snapshot optimized for AI consumption: including element references like `[ref=e2]`
+            and snapshots of `<iframe>`s. Defaults to `"default"`.
+        timeout : Union[float, None]
+            Maximum time in milliseconds. Defaults to `30000` (30 seconds). Pass `0` to disable timeout. The default value can
+            be changed by using the `browser_context.set_default_timeout()` or `page.set_default_timeout()` methods.
+
+        Returns
+        -------
+        Any
+        """
+
+        return mapping.from_maybe_impl(
+            await self._impl_obj.aria_snapshot_json(
                 boxes=boxes, depth=depth, mode=mode, timeout=to_milliseconds(timeout)
             )
         )
@@ -22861,6 +23037,12 @@ class Screencast(AsyncBase):
             Callback that receives JPEG-encoded frame data along with the page viewport size at the time of capture.
         path : Union[pathlib.Path, str, None]
             Path where the video should be saved when the screencast is stopped. When provided, video recording is started.
+
+            The file extension selects the video format:
+            - `.webm` records VP9 video in a WebM file. All browsers support this format.
+            - `.mp4` records AV1 video in an MP4 file with the built-in encoder of the browser. Only Chromium supports this
+              format, other browsers throw an error. The video keeps the aspect ratio of the page and fits into `size`.
+              `quality` does not apply to it.
         quality : Union[int, None]
             The quality of the image, between 0-100.
         size : Union[{width: int, height: int}, None]
@@ -23194,6 +23376,7 @@ class Tracing(AsyncBase):
         *,
         content: typing.Optional[Literal["attach", "embed", "omit"]] = None,
         mode: typing.Optional[Literal["full", "minimal"]] = None,
+        resources_dir: typing.Optional[typing.Union[str, pathlib.Path]] = None,
         url_filter: typing.Optional[typing.Union[str, typing.Pattern[str]]] = None,
     ) -> "AsyncContextManager":
         """Tracing.start_har
@@ -23225,6 +23408,9 @@ class Tracing(AsyncBase):
         mode : Union["full", "minimal", None]
             When set to `minimal`, only record information necessary for routing from HAR. This omits sizes, timing, page,
             cookies, security and other types of HAR information that are not used when replaying from HAR. Defaults to `full`.
+        resources_dir : Union[pathlib.Path, str, None]
+            Only used together with `content: 'attach'`. When set, response bodies are placed in this directory instead of next
+            to the HAR file. Not compatible with a `.zip` HAR file.
         url_filter : Union[Pattern[str], str, None]
             A glob or regex pattern to filter requests that are stored in the HAR. Defaults to none.
 
@@ -23235,7 +23421,11 @@ class Tracing(AsyncBase):
 
         return mapping.from_impl(
             await self._impl_obj.start_har(
-                path=path, content=content, mode=mode, url_filter=url_filter
+                path=path,
+                content=content,
+                mode=mode,
+                resources_dir=resources_dir,
+                url_filter=url_filter,
             )
         )
 

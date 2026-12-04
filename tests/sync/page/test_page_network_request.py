@@ -723,6 +723,26 @@ def test_NE_026_should_report_all_cookies_in_one_header(
     assert cookie == "myCookie=myValue; myOtherCookie=myOtherValue"
 
 
+def test_NE_146_should_report_cookie_header_when_a_route_that_does_not_match_is_registered(
+    page: Page, server: Server, browser_name: str, request: pytest.FixtureRequest
+) -> None:
+    if browser_name == "webkit":
+        expect_failure(
+            request,
+            "WebKit reports the provisional headers, without cookies, when a route is registered",
+        )
+
+    page.goto(server.EMPTY_PAGE)
+    page.evaluate("() => document.cookie = 'myCookie=myValue'")
+    page.route("**/never-match", lambda route: route.continue_())
+    with server.expect_request("/empty.html") as request_info:
+        response = page.goto(server.EMPTY_PAGE)
+    server_request = request_info.value
+    assert server_request.getHeader("cookie") == "myCookie=myValue"
+    assert response
+    assert response.request.all_headers()["cookie"] == "myCookie=myValue"
+
+
 def test_NE_027_should_not_allow_to_access_frame_on_popup_main_request(
     page: Page, server: Server
 ) -> None:

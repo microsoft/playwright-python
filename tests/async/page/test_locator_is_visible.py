@@ -23,7 +23,9 @@ from tests.server import Server
 
 
 async def test_LO_115_is_visible_and_is_hidden_should_work(page: Page) -> None:
-    await page.set_content("<div>Hi</div><span></span>")
+    await page.set_content(
+        '<div>Hi</div><span></span><form><input name="checkVisibility"></form>'
+    )
 
     div = page.locator("div")
     assert await div.is_visible() is True
@@ -39,6 +41,8 @@ async def test_LO_115_is_visible_and_is_hidden_should_work(page: Page) -> None:
 
     assert await page.is_visible("no-such-element") is False
     assert await page.is_hidden("no-such-element") is True
+
+    assert await page.locator("form").is_visible() is True
 
 
 async def test_LO_116_is_visible_should_be_true_for_opacity_0(page: Page) -> None:

@@ -49,6 +49,43 @@ def test_AU_001_should_fail_without_credentials(
     context.close()
 
 
+def test_AU_002_should_work_with_set_http_credentials(
+    browser: Browser, server: Server, fails_on_401: bool
+) -> None:
+    server.set_auth("/empty.html", "user", "pass")
+    context = browser.new_context()
+    page = context.new_page()
+    expect_auth_failure(page, server.EMPTY_PAGE, fails_on_401)
+    context.set_http_credentials({"username": "user", "password": "pass"})
+    response = page.reload()
+    assert must(response).status == 200
+    context.close()
+
+
+def test_AU_003_should_work_with_set_http_credentials_and_multiple_credentials(
+    browser: Browser, server: Server
+) -> None:
+    server.set_auth("/empty.html", "user1", "pass1")
+    context = browser.new_context()
+    page = context.new_page()
+    context.set_http_credentials(
+        [
+            {"username": "user1", "password": "pass1", "origin": server.PREFIX},
+            {
+                "username": "user2",
+                "password": "pass2",
+                "origin": server.CROSS_PROCESS_PREFIX,
+            },
+        ]
+    )
+    response1 = page.goto(server.EMPTY_PAGE)
+    assert must(response1).status == 200
+    # Wrong credentials are picked for the other origin.
+    response2 = page.goto(server.CROSS_PROCESS_PREFIX + "/empty.html")
+    assert must(response2).status == 401
+    context.close()
+
+
 def test_AU_004_should_work_with_correct_credentials_smoke(
     browser: Browser, server: Server
 ) -> None:

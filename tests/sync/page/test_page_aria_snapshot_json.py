@@ -1,0 +1,242 @@
+# Copyright (c) Microsoft Corporation.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Port of tests/page/page-aria-snapshot-json.spec.ts."""
+
+import re
+from typing import Any, Callable, Dict, List, Optional, Union
+
+from playwright.sync_api import Page, expect
+from tests.server import Server, TestServerRequest
+from tests.utils import must
+
+NodeJSON = Dict[str, Any]
+
+
+def find_node(
+    nodes: List[Union[NodeJSON, str]], predicate: Callable[[NodeJSON], bool]
+) -> Optional[NodeJSON]:
+    for node in nodes:
+        if isinstance(node, str):
+            continue
+        if predicate(node):
+            return node
+        result = find_node(node.get("children") or [], predicate)
+        if result is not None:
+            return result
+    return None
+
+
+def test_AR_096_should_snapshot_roles_names_and_text(
+    page: Page, server: Server
+) -> None:
+    page.set_content(
+        """
+    <h1>title</h1>
+    <ul aria-label="my list">
+      <li>one</li>
+      <li>two</li>
+    </ul>
+  """
+    )
+    assert page.aria_snapshot_json() == [
+        {"role": "heading", "name": "title", "level": 1},
+        {
+            "role": "list",
+            "name": "my list",
+            "children": [
+                {"role": "listitem", "text": "one"},
+                {"role": "listitem", "text": "two"},
+            ],
+        },
+    ]
+
+    def handler(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "image/svg+xml")
+        request.write(
+            b'<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><text x="10" y="30">hello</text></svg>'
+        )
+        request.finish()
+
+    server.set_route("/snapshot.svg", handler)
+    page.goto(server.PREFIX + "/snapshot.svg")
+    assert page.evaluate("() => document.body") is None
+    assert page.aria_snapshot_json(timeout=2000) == [{"role": "img", "text": "hello"}]
+    assert page.aria_snapshot(mode="ai", timeout=2000) == page.locator(
+        ":root"
+    ).aria_snapshot(mode="ai")
+
+
+def test_AR_097_should_snapshot_flags_as_properties(page: Page) -> None:
+    page.set_content(
+        """
+    <input type="checkbox" title="Check" checked required>
+    <button disabled aria-required="true">Click</button>
+    <input type="email" aria-label="Email" required aria-required="false">
+    <textarea aria-label="Notes" required></textarea>
+    <select aria-label="Country" required></select>
+    <div role="textbox" aria-label="Custom" aria-required="TrUe"></div>
+    <input aria-label="Optional" aria-required="false">
+  """
+    )
+    assert page.aria_snapshot_json() == [
+        {"role": "checkbox", "name": "Check", "checked": True, "required": True},
+        {"role": "button", "name": "Click", "disabled": True},
+        {"role": "textbox", "name": "Email", "required": True},
+        {"role": "textbox", "name": "Notes", "required": True},
+        {"role": "combobox", "name": "Country", "required": True},
+        {"role": "textbox", "name": "Custom", "required": True},
+        {"role": "textbox", "name": "Optional"},
+    ]
+    assert (
+        page.locator("body").aria_snapshot()
+        == '''- checkbox "Check" [checked] [required]
+- button "Click" [disabled]
+- textbox "Email" [required]
+- textbox "Notes" [required]
+- combobox "Country" [required]
+- textbox "Custom" [required]
+- textbox "Optional"'''
+    )
+    expect(page).to_match_aria_snapshot(
+        """
+    - textbox "Email" [required]
+    - textbox "Custom" [required=true]
+    - textbox "Optional" [required=false]
+  """
+    )
+    expect(page).not_to_match_aria_snapshot('- textbox "Email" [required=false]')
+    expect(page).not_to_match_aria_snapshot('- textbox "Optional" [required]')
+
+
+def test_AR_098_should_snapshot_link_url_and_textbox_value(page: Page) -> None:
+    page.set_content(
+        """
+    <a href="https://example.com/">Link</a>
+    <input title="Input" value="hello">
+  """
+    )
+    assert page.aria_snapshot_json() == [
+        {"role": "link", "name": "Link", "url": "https://example.com/"},
+        {"role": "textbox", "name": "Input", "text": "hello"},
+    ]
+
+
+def test_AR_099_should_snapshot_text_fragments_in_children(page: Page) -> None:
+    page.set_content('<p>Hello <a href="/link">world</a> again</p>')
+    assert page.aria_snapshot_json() == [
+        {
+            "role": "paragraph",
+            "children": [
+                "Hello",
+                {"role": "link", "name": "world", "url": "/link"},
+                "again",
+            ],
+        }
+    ]
+
+
+def test_AR_100_should_snapshot_top_level_text_fragments_as_text_nodes(
+    page: Page,
+) -> None:
+    page.set_content("Hello <button>One</button> again")
+    assert page.aria_snapshot_json() == [
+        {"role": "text", "text": "Hello"},
+        {"role": "button", "name": "One"},
+        {"role": "text", "text": "again"},
+    ]
+
+
+def test_AR_101_should_generate_refs_in_ai_mode(page: Page) -> None:
+    page.set_content(
+        """
+    <button>One</button>
+    <button>Two</button>
+  """
+    )
+    assert page.aria_snapshot_json(mode="ai") == [
+        {
+            "role": "generic",
+            "active": True,
+            "ref": "e1",
+            "children": [
+                {"role": "button", "name": "One", "ref": "e2"},
+                {"role": "button", "name": "Two", "ref": "e3"},
+            ],
+        }
+    ]
+    expect(page.get_by_ref("e2")).to_have_text("One")
+
+
+def test_AR_102_should_mark_clickable_elements_with_cursor_in_ai_mode(
+    page: Page,
+) -> None:
+    page.set_content('<button style="cursor: pointer">One</button>')
+    json = page.aria_snapshot_json(mode="ai")
+    button = find_node(json, lambda node: node["role"] == "button")
+    assert must(button).get("cursor") == "pointer"
+
+
+def test_AR_103_should_snapshot_iframes_in_ai_mode(page: Page) -> None:
+    page.set_content(
+        """
+    <h1>Hello</h1>
+    <iframe srcdoc="<button>In frame</button>"></iframe>
+  """
+    )
+    json = page.aria_snapshot_json(mode="ai")
+    iframe = find_node(json, lambda node: node["role"] == "iframe")
+    assert must(iframe).get("ref")
+    button = find_node(must(iframe)["children"], lambda node: node["role"] == "button")
+    assert must(button).get("name") == "In frame"
+    assert re.search(r"^f\d+e\d+$", must(button)["ref"])
+
+
+def test_AR_104_should_limit_depth(page: Page) -> None:
+    page.set_content("<ul><li><button>One</button></li></ul>")
+    assert page.aria_snapshot_json(depth=1) == [
+        {"role": "list", "children": [{"role": "listitem"}]},
+    ]
+
+
+def test_AR_105_should_include_boxes_when_requested(page: Page) -> None:
+    page.set_content("<button>One</button>")
+    json = page.aria_snapshot_json(boxes=True)
+    button = find_node(json, lambda node: node["role"] == "button")
+    box = must(button)["box"]
+    assert box.keys() == {"x", "y", "width", "height"}
+    assert all(isinstance(value, (int, float)) for value in box.values())
+    assert box["width"] > 0
+    assert box["height"] > 0
+
+
+def test_AR_106_should_snapshot_a_locator(page: Page) -> None:
+    page.set_content(
+        """
+    <h1>title</h1>
+    <ul>
+      <li>one</li>
+      <li>two</li>
+    </ul>
+  """
+    )
+    assert page.locator("ul").aria_snapshot_json() == [
+        {
+            "role": "list",
+            "children": [
+                {"role": "listitem", "text": "one"},
+                {"role": "listitem", "text": "two"},
+            ],
+        }
+    ]

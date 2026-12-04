@@ -28,6 +28,7 @@ Python differences:
   with an options object or a ConnectOverCDPTransport, with isConnectionTransport().
 """
 
+import json
 import os
 from pathlib import Path
 from typing import (
@@ -43,6 +44,7 @@ from typing import (
 
 from playwright._impl._api_structures import (
     ClientCertificate,
+    ConnectLaunchOptions,
     Geolocation,
     HttpCredentials,
     ProxySettings,
@@ -61,6 +63,7 @@ from playwright._impl.client_helper import env_object_to_array
 from playwright._impl.connect import connect_to_browser
 from playwright._impl.errors import Error
 from playwright._impl.isomorphic.headers import headers_object_to_array
+from playwright._impl.isomorphic.string_utils import to_snake_case
 from playwright._impl.timeout_settings import TimeoutSettings
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -351,6 +354,7 @@ class BrowserType(ChannelOwner):
         slow_mo: Optional[float],
         headers: Optional[Dict[str, str]],
         expose_network: Optional[str],
+        launch_options: Optional[ConnectLaunchOptions],
     ) -> Browser:
         # Not ported: connect(options) with options.wsEndpoint (JavaScript only).
         # Python: the options object, with the Python names of the options.
@@ -359,13 +363,42 @@ class BrowserType(ChannelOwner):
             slow_mo=slow_mo,
             headers=headers,
             expose_network=expose_network,
+            launch_options=launch_options,
         )
         return await self._connect({**options, "endpoint": endpoint})
 
     async def _connect(self, params: Dict[str, Any]) -> Browser:
-        # Not ported: launchOptions (langs: js).
+        launch_options = params.get("launch_options")
+        connect_params = {
+            key: value for key, value in params.items() if key != "launch_options"
+        }
+        # Python: an empty options object is truthy in JavaScript.
+        if launch_options is not None:
+            # Python: the TypedDict has protocol names; reuse the launch parameter
+            # conversion with Python names and convert pathlib.Path values.
+            options = {
+                to_snake_case(key): str(value) if isinstance(value, Path) else value
+                for key, value in launch_options.items()
+            }
+            launch_params = {
+                **to_launch_params(options),
+                "timeout": options.get("timeout"),
+            }
+            connect_params["headers"] = {
+                # Python: omit undefined fields; ensure_ascii keeps the HTTP header ASCII.
+                "x-playwright-launch-options": json.dumps(
+                    {
+                        key: value
+                        for key, value in launch_params.items()
+                        if value is not None
+                    },
+                    ensure_ascii=True,
+                    separators=(",", ":"),
+                ),
+                **(connect_params.get("headers") or {}),
+            }
         browser = await connect_to_browser(
-            self._playwright, {"browser_name": self.name, **params}
+            self._playwright, {"browser_name": self.name, **connect_params}
         )
         browser._connect_to_browser_type(self, {}, None)
         return browser
@@ -398,6 +431,7 @@ class BrowserType(ChannelOwner):
         if endpoint_url and self.name != "chromium" and self.name != "webkit":
             raise Error("Connecting over CDP is only supported in Chromium and WebKit.")
 
+        selector_options = self._playwright.selectors._with_selector_options({})
         result = await self._channel.connectOverCDP(
             endpointURL=endpoint_url,
             transport=None,
@@ -413,6 +447,8 @@ class BrowserType(ChannelOwner):
             isWebView=None,
             maxPageAttachTime=params.get("max_page_attach_time"),
             artifactsDir=params.get("artifacts_dir"),
+            selectorEngines=selector_options["selectorEngines"],
+            testIdAttributeName=selector_options["testIdAttributeName"],
             timeout=TimeoutSettings().timeout(params.get("timeout")),
         )
         return await self._browser_from_connect_result(result)
@@ -423,9 +459,9 @@ class BrowserType(ChannelOwner):
         browser = Browser.from_(result["browser"])
         browser._connect_to_browser_type(self, {}, None)
         if result["defaultContext"]:
-            context = BrowserContext.from_(result["defaultContext"])
-            await self._playwright.selectors._register_on_context(context)
-            await self._instrumentation.run_after_create_browser_context(context)
+            await self._instrumentation.run_after_create_browser_context(
+                BrowserContext.from_(result["defaultContext"])
+            )
         return browser
 
     # Python only: the members of the Python API that upstream does not have.

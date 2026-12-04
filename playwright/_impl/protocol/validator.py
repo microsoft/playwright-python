@@ -1271,7 +1271,12 @@ scheme["BrowserContextGrantPermissionsParams"] = t_object(
     },
 )
 scheme["BrowserContextGrantPermissionsResult"] = t_optional(t_object({}))
-scheme["BrowserContextNewPageParams"] = t_optional(t_object({}))
+scheme["BrowserContextNewPageParams"] = t_object(
+    {},
+    {
+        "background": t_boolean,
+    },
+)
 scheme["BrowserContextNewPageResult"] = t_object(
     {
         "page": t_channel(["Page"]),
@@ -1752,6 +1757,8 @@ scheme["BrowserTypeConnectOverCDPParams"] = t_object(
         "maxPageAttachTime": t_float,
         "artifactsDir": t_string,
         "transport": t_binary,
+        "selectorEngines": t_array(t_type("SelectorEngine")),
+        "testIdAttributeName": t_string,
     },
 )
 scheme["BrowserTypeConnectOverCDPResult"] = t_object(
@@ -4288,6 +4295,7 @@ scheme["PageScreencastStartParams"] = t_object(
         "fps": t_int,
         "sendFrames": t_boolean,
         "record": t_boolean,
+        "format": t_enum(["webm", "mp4"]),
     },
 )
 scheme["PageScreencastStartResult"] = t_object(

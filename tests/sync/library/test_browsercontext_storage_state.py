@@ -675,22 +675,25 @@ def test_ST_016_should_support_indexed_db(
                             "keyPath": "taskTitle",
                             "records": [
                                 {
-                                    "valueEncoded": {
-                                        "id": 1,
-                                        "o": [
-                                            {"k": "taskTitle", "v": "Pet the cat"},
-                                            {"k": "hours", "v": "1"},
-                                            {"k": "minutes", "v": "1"},
-                                            {"k": "day", "v": "01"},
-                                            {"k": "month", "v": "January"},
-                                            {"k": "year", "v": "2025"},
-                                            {"k": "notified", "v": "no"},
-                                            {
-                                                "k": "binaryTitle",
-                                                "v": {"ab": {"b": "UGV0IHRoZSBjYXQ="}},
-                                            },
-                                        ],
-                                    },
+                                    "valueEncoded": [
+                                        "o",
+                                        "taskTitle",
+                                        "Pet the cat",
+                                        "hours",
+                                        "1",
+                                        "minutes",
+                                        "1",
+                                        "day",
+                                        "01",
+                                        "month",
+                                        "January",
+                                        "year",
+                                        "2025",
+                                        "notified",
+                                        "no",
+                                        "binaryTitle",
+                                        {"ab": {"b": "UGV0IHRoZSBjYXQ="}},
+                                    ],
                                 },
                             ],
                             "indexes": [
@@ -840,6 +843,103 @@ def test_ST_017_should_roundtrip_indexed_db_values_and_keys_with(
         ["set", {"set": [1, 2]}],
         ["zero", 0],
     ]
+
+
+def test_ST_033_should_read_indexed_db_values_in_the_encoding_of_older_versions(
+    context_factory: ContextFactory, server: Server
+) -> None:
+    storage_state: Any = {
+        "cookies": [],
+        "origins": [
+            {
+                "origin": server.PREFIX,
+                "localStorage": [],
+                "indexedDB": [
+                    {
+                        "name": "db",
+                        "version": 1,
+                        "stores": [
+                            {
+                                "name": "store",
+                                "autoIncrement": False,
+                                "indexes": [],
+                                "records": [
+                                    {
+                                        "key": "key",
+                                        # The ids are not the numbers in the order of serialization.
+                                        "valueEncoded": {
+                                            "id": 1,
+                                            "o": [
+                                                {
+                                                    "k": "list",
+                                                    "v": {
+                                                        "id": 3,
+                                                        "a": [
+                                                            1,
+                                                            {
+                                                                "d": "2020-01-01T00:00:00.000Z"
+                                                            },
+                                                        ],
+                                                    },
+                                                },
+                                                {"k": "self", "v": {"ref": 1}},
+                                                {
+                                                    "k": "map",
+                                                    "v": {
+                                                        "id": 5,
+                                                        "m": [
+                                                            {"k": "mk", "v": {"ref": 3}}
+                                                        ],
+                                                    },
+                                                },
+                                                {
+                                                    "k": "set",
+                                                    "v": {"id": 6, "s": ["item"]},
+                                                },
+                                                {"k": "sameSet", "v": {"ref": 6}},
+                                            ],
+                                        },
+                                    }
+                                ],
+                            }
+                        ],
+                    }
+                ],
+            }
+        ],
+    }
+    context = context_factory(storage_state=storage_state)
+    page = context.new_page()
+    page.goto(server.EMPTY_PAGE)
+    result = page.evaluate(
+        """async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('db', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const request = db.transaction('store', 'readonly').objectStore('store').get('key');
+    const value = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    db.close();
+    return {
+      list: [value.list[0], value.list[1].toISOString()],
+      self: value.self === value,
+      map: value.map.get('mk') === value.list,
+      set: [...value.set],
+      sameSet: value.sameSet === value.set,
+    };
+  }"""
+    )
+    assert result == {
+        "list": [1, "2020-01-01T00:00:00.000Z"],
+        "self": True,
+        "map": True,
+        "set": ["item"],
+        "sameSet": True,
+    }
 
 
 def test_ST_018_should_support_empty_indexed_db(

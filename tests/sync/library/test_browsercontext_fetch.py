@@ -753,6 +753,26 @@ def test_FE_118_should_work_with_http_credentials(
     assert request_info.value.uri == b"/empty.html"
 
 
+def test_FE_119_should_work_with_set_http_credentials(
+    context: BrowserContext, server: Server
+) -> None:
+    server.set_auth("/empty.html", "user", "pass")
+    response1 = context.request.get(server.EMPTY_PAGE)
+    assert response1.status == 401
+    context.set_http_credentials({"username": "user", "password": "pass"})
+    response2 = context.request.get(server.EMPTY_PAGE)
+    assert response2.status == 200
+
+
+def test_FE_120_should_return_error_with_wrong_credentials(
+    context: BrowserContext, server: Server
+) -> None:
+    server.set_auth("/empty.html", "user", "pass")
+    context.set_http_credentials({"username": "user", "password": "wrong"})
+    response2 = context.request.get(server.EMPTY_PAGE)
+    assert response2.status == 401
+
+
 def test_FE_121_should_support_multiple_http_credentials(
     context_factory: ContextFactory, server: Server
 ) -> None:

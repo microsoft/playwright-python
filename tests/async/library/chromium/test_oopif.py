@@ -16,6 +16,7 @@
 
 import asyncio
 import json
+import os
 import time
 from typing import (
     Any,
@@ -642,6 +643,9 @@ async def test_OO_028_should_allow_to_re_connect_to_oopi_fs_with_cdp_when_iframe
 
     browser = await browser_type.connect_over_cdp(f"http://localhost:{cdp_port}")
     page = browser.contexts[0].pages[0]
+    # Oopif frames are reported asynchronously.
+    while len(page.frames) < 2:
+        await page.wait_for_event("frameattached")
     assert len(page.frames) == 2
     await assert_oopif_count(browser, 1)
     assert (
@@ -702,6 +706,9 @@ async def test_OO_029_should_report_the_whole_frame_tree_when_connecting_over_cd
     browser = await browser_type.connect_over_cdp(f"http://localhost:{cdp_port}")
     await assert_oopif_count(browser, 2)
     page = browser.contexts[0].pages[0]
+    # Oopif frames are reported asynchronously.
+    while len(page.frames) < 4:
+        await page.wait_for_event("frameattached")
 
     expected_tree = [
         server.PREFIX + "/nested-top.html",
@@ -732,3 +739,30 @@ async def test_OO_029_should_report_the_whole_frame_tree_when_connecting_over_cd
 
     await browser.close()
     await host_browser.close()
+
+
+async def test_OO_030_should_detach_an_oopif_that_was_removed_right_after_it_went_cross_process(
+    page: Page, server: Server
+) -> None:
+    if os.environ.get("PW_CLOCK") == "frozen":
+        pytest.skip("The page waits for timers and measures real time.")
+    await page.goto(server.EMPTY_PAGE)
+    await page.evaluate(
+        """async url => {
+    for (let delay = 0; delay < 20; delay += 0.5) {
+      const iframe = document.createElement('iframe');
+      iframe.src = url;
+      document.body.appendChild(iframe);
+      await new Promise(f => setTimeout(f, 0));
+      const start = performance.now();
+      while (performance.now() - start < delay) {}
+      iframe.remove();
+    }
+  }""",
+        server.CROSS_PROCESS_PREFIX + "/grid.html",
+    )
+
+    async def frame_count() -> int:
+        return len(page.frames)
+
+    await poll(frame_count, 1)

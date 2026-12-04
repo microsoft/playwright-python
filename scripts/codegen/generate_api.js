@@ -842,7 +842,7 @@ function emitEventMethod(clazz, method, out) {
     out.push(`    def ${method}(self, event: Literal['${event.name.toLowerCase()}'], f: typing.Callable[['${eventPayload(clazz, event)}'], '${handlerReturn}']) -> None:`);
     out.push(`        """${formatComment(renderSpec(event.spec), ' '.repeat(8))}"""`);
   }
-  if (events.length === 1) {
+  if (events.length === 1 || rules.dynamicEventClasses.includes(clazz.name)) {
     out.push('    @typing.overload');
     out.push(`    def ${method}(self, event: str, f: typing.Callable[...,${handlerReturn}]) -> None: ...`);
     out.push('');
@@ -1104,7 +1104,7 @@ function checkRules() {
         errors.push(`${table}: the entry "${key}" no longer matches anything; remove it`);
     }
   }
-  for (const table of ['handWrittenClasses', 'contextManagerClasses', 'tracebackHideClasses']) {
+  for (const table of ['handWrittenClasses', 'contextManagerClasses', 'tracebackHideClasses', 'dynamicEventClasses']) {
     for (const name of /** @type {any} */ (rules)[table]) {
       if (!documentation.classes.has(name))
         errors.push(`${table}: the docs have no class ${name}`);

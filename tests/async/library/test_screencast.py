@@ -15,6 +15,7 @@
 """Port of tests/library/screencast.spec.ts."""
 
 import asyncio
+import base64
 import io
 import os
 import time
@@ -372,3 +373,108 @@ async def test_SC_015_start_dispose_stops_recording(
         await ensure_some_frames(page)
     expect_red_frames(video_path, size)
     await context.close()
+
+
+async def test_SC_040_start_should_record_a_page_opened_in_the_background(
+    browser: Browser, browser_name: str, tmp_path: Path
+) -> None:
+    if browser_name == "firefox":
+        pytest.skip(
+            "fixme: Firefox records the selected tab, see https://github.com/microsoft/playwright-browsers/issues/2779"
+        )
+    size: ViewportSize = {"width": 800, "height": 800}
+    context = await browser.new_context(viewport=size)
+    await context.new_page()
+    page = await context.new_page(background=True)
+    video_path = tmp_path / "background-video.webm"
+    await page.screencast.start(path=video_path, size=size)
+    await page.evaluate("() => document.body.style.backgroundColor = 'red'")
+    await ensure_some_frames(page)
+    await page.screencast.stop()
+    expect_red_frames(video_path, size)
+    await context.close()
+
+
+async def test_SC_039_start_should_record_mp4_video_in_chromium(
+    browser: Browser,
+    browser_type: BrowserType,
+    browser_name: str,
+    tmp_path: Path,
+    launch_arguments: Dict,
+) -> None:
+    context = await browser.new_context(viewport={"width": 1000, "height": 400})
+    page = await context.new_page()
+    video_path = tmp_path / "video.mp4"
+    if browser_name != "chromium":
+        with pytest.raises(Error) as exc_info:
+            await page.screencast.start(path=video_path)
+        assert (
+            "Recording mp4 video is not supported in this browser"
+            in exc_info.value.message
+        )
+        # The failed start does not block the next one.
+        await page.screencast.start(path=tmp_path / "video.webm")
+        await page.screencast.stop()
+        await context.close()
+        return
+
+    # Frames are delivered together with the mp4 recording.
+    frames: List[bytes] = []
+    await page.screencast.start(
+        path=video_path,
+        size={"width": 500, "height": 400},
+        on_frame=lambda frame: frames.append(frame["data"]),
+    )
+    await page.evaluate("() => document.body.style.backgroundColor = 'red'")
+    await ensure_some_frames(page)
+    await page.screencast.stop()
+    assert len(frames) > 0
+
+    data = video_path.read_bytes()
+    assert b"av01" in data
+    video = await page.evaluate(
+        """async base64 => {
+    const video = document.createElement('video');
+    video.src = 'data:video/mp4;base64,' + base64;
+    await new Promise((resolve, reject) => {
+      video.onloadedmetadata = resolve;
+      video.onerror = () => reject(new Error('Failed to load the video'));
+    });
+    return { width: video.videoWidth, height: video.videoHeight, duration: video.duration };
+  }""",
+        base64.b64encode(data).decode(),
+    )
+    assert video["width"] == 500
+    assert video["height"] == 200
+    assert video["duration"] > 0
+
+    # The second recording works after the first one is stopped.
+    video_path2 = tmp_path / "video2.mp4"
+    await page.screencast.start(path=video_path2)
+    await page.screencast.stop()
+    assert b"av01" in video_path2.read_bytes()
+
+    await context.close()
+
+    # Page close and context close save a recording that was not stopped. As with WebM,
+    # the video stays in artifactsDir, it is not copied to the path.
+    artifacts_dir = tmp_path / "artifacts"
+    browser2 = await browser_type.launch(
+        **launch_arguments, artifacts_dir=artifacts_dir
+    )
+    context2 = await browser2.new_context()
+    page1 = await context2.new_page()
+    page2 = await context2.new_page()
+    await page1.screencast.start(path=tmp_path / "video3.mp4")
+    await page2.screencast.start(path=tmp_path / "video4.mp4")
+
+    def saved_videos() -> List[Path]:
+        return [
+            file for file in artifacts_dir.iterdir() if b"av01" in file.read_bytes()
+        ]
+
+    await page1.close()
+    assert len(saved_videos()) == 1
+    await context2.close()
+    assert len(saved_videos()) == 2
+    await browser2.close()

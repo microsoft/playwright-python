@@ -27,8 +27,8 @@ Python differences:
   options are recordVideo, and the record_har_* options are recordHar.
 - A JS Set keeps the order of insertion: a set of objects is a dict with None values.
 - A binary value of the protocol is a base64 string.
-- Not ported, JavaScript only: setHTTPCredentials(), the arg and exposeFunctions
-  options of addInitScript(), and [Symbol.asyncDispose]().
+- Not ported, JavaScript only: the arg and exposeFunctions options of
+  addInitScript(), and [Symbol.asyncDispose]().
 """
 
 import asyncio
@@ -339,6 +339,7 @@ class BrowserContext(ChannelOwner):
                 else ("omit" if record_har_omit_content else default_content)
             ),
             update_mode=record_har_mode if record_har_mode is not None else "full",
+            resources_dir=None,
         )
 
     def _on_page(self, page: Page) -> None:
@@ -465,11 +466,15 @@ class BrowserContext(ChannelOwner):
     def is_closed(self) -> bool:
         return self._closing_status != "none"
 
-    async def new_page(self) -> Page:
+    async def new_page(self, background: Optional[bool]) -> Page:
         if self._owner_page:
             # Python: the message names the Python method.
             raise Error("Please use browser.new_context()")
-        return Page.from_((await self._channel.newPage(timeout=NO_TIMEOUT))["page"])
+        return Page.from_(
+            (await self._channel.newPage(background=background, timeout=NO_TIMEOUT))[
+                "page"
+            ]
+        )
 
     async def cookies(self, urls: Optional[Union[str, Sequence[str]]]) -> List[Cookie]:
         if not urls:
@@ -527,7 +532,14 @@ class BrowserContext(ChannelOwner):
     async def set_offline(self, offline: bool) -> None:
         await self._channel.setOffline(offline=offline, timeout=NO_TIMEOUT)
 
-    # Not ported: setHTTPCredentials() (JavaScript only).
+    async def set_http_credentials(
+        self,
+        http_credentials: Optional[Union[HttpCredentials, Sequence[HttpCredentials]]],
+    ) -> None:
+        await self._channel.setHTTPCredentials(
+            httpCredentials=to_http_credentials_protocol(http_credentials),
+            timeout=NO_TIMEOUT,
+        )
 
     async def add_init_script(
         self, script: Optional[str], path: Optional[Union[str, Path]]
@@ -629,6 +641,7 @@ class BrowserContext(ChannelOwner):
                 url=url,
                 update_content=update_content,
                 update_mode=update_mode,
+                resources_dir=None,
             )
             return
         # Python: the path can be a pathlib.Path.

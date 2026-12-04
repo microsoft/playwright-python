@@ -42,6 +42,7 @@ from playwright._impl._driver import compute_driver_executable
 from playwright.async_api import (
     Browser,
     BrowserType,
+    ConnectLaunchOptions,
     Error,
     Page,
     Playwright,
@@ -86,21 +87,20 @@ async def connect_browser(
     launch_arguments: Dict,
     ws_endpoint: str,
     redirect_port_for_test: Optional[int] = None,
-    launch_options: Optional[Dict[str, Any]] = None,
+    launch_options: Optional[ConnectLaunchOptions] = None,
     headers: Optional[Dict[str, str]] = None,
     **options: Any,
 ) -> Browser:
     """Port of the connect fixture: passes the launch options for run-server along."""
     with redirect_port_forwarding_for_test(browser_type, redirect_port_for_test):
-        # Python: launchOptions is JavaScript-only; send its header directly.
         return await browser_type.connect(
             ws_endpoint,
-            headers={
-                "x-playwright-launch-options": json.dumps(
-                    {**launch_arguments, **(launch_options or {})}
-                ),
-                **(headers or {}),
+            launch_options={
+                "headless": launch_arguments.get("headless"),
+                "channel": launch_arguments.get("channel"),
+                **(launch_options or {}),
             },
+            headers=headers,
             **options,
         )
 
@@ -1154,11 +1154,11 @@ async def test_BT_071_should_be_able_to_connect_when_the_ws_endpoint_is_passed_a
     start_remote_server: RemoteServerStarter,
 ) -> None:
     remote_server = start_remote_server(kind)
-    # Python: launchOptions is JavaScript-only; send its header directly.
     browser = await browser_type.connect(
         endpoint=remote_server.ws_endpoint,
-        headers={
-            "x-playwright-launch-options": json.dumps(launch_arguments),
+        launch_options={
+            "headless": launch_arguments.get("headless"),
+            "channel": launch_arguments.get("channel"),
         },
     )
     page = await browser.new_page()

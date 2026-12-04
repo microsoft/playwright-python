@@ -26,7 +26,7 @@ Python:
   addInitScriptWithExposedFunctions() are not ported.
 - A JS Set keeps the insertion order; _frames and _workers are dicts with None
   values, the ordered sets of Python.
-- Not ported, as they are JavaScript only: coverage, ariaSnapshotJSON(),
+- Not ported, as they are JavaScript only: coverage,
   [Symbol.asyncDispose](), the AbortSignal options, and _expectScreenshot(), the
   backend of toHaveScreenshot() of @playwright/test.
 """
@@ -945,6 +945,7 @@ class Page(ChannelOwner):
                 url=url,
                 update_content=update_content,
                 update_mode=update_mode,
+                resources_dir=None,
             )
             return
         # Python: har can be a Path.
@@ -1710,7 +1711,21 @@ class Page(ChannelOwner):
         )
         return result["snapshot"]
 
-    # Not ported: ariaSnapshotJSON(), JavaScript only (langs: js in the docs).
+    async def aria_snapshot_json(
+        self,
+        timeout: Optional[float],
+        depth: Optional[int],
+        mode: Optional[Literal["ai", "default"]],
+        boxes: Optional[bool],
+    ) -> Any:
+        result = await self.main_frame._channel.ariaSnapshotJSON(
+            mode=mode,
+            selector=None,
+            depth=depth,
+            boxes=boxes,
+            timeout=self._timeout_settings.timeout(timeout),
+        )
+        return result["snapshot"]
 
     async def _set_dock_tile(self, image: bytes) -> None:
         # Python: binary is base64 on the wire.

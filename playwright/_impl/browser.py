@@ -393,7 +393,7 @@ class Browser(ChannelOwner):
             record_har_content=record_har_content,
             client_certificates=client_certificates,
         )
-        page = await context.new_page()
+        page = await context.new_page(background=None)
         page._owned_context = context
         context._owner_page = page
         return page

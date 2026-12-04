@@ -225,6 +225,22 @@ async def test_EX_289_not_to_have_text_fail(page: Page) -> None:
     assert "Actual value: Text content" in message
 
 
+async def test_EX_329_not_to_have_text_should_preserve_received_text_when_negated_normalized_matches_fail(
+    page: Page,
+) -> None:
+    await page.set_content("<div id=node>Text   content</div>")
+    locator = page.locator("#node")
+    with pytest.raises(AssertionError) as whitespace_error:
+        await expect(locator).not_to_have_text("Text content", timeout=1000)
+    # Python: assertions use "Actual value" instead of the Node.js "Received".
+    assert "Actual value: Text   content \n" in str(whitespace_error.value)
+    with pytest.raises(AssertionError) as case_error:
+        await expect(locator).not_to_contain_text(
+            "text", ignore_case=True, timeout=1000
+        )
+    assert "Actual value: Text   content \n" in str(case_error.value)
+
+
 async def test_EX_290_not_to_have_text_should_work_when_selector_does_not_match(
     page: Page,
 ) -> None:

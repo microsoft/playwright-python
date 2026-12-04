@@ -40,6 +40,28 @@ class Clip(TypedDict):
     height: float
 
 
+class ProxySettings(TypedDict, total=False):
+    server: str
+    bypass: Optional[str]
+    username: Optional[str]
+    password: Optional[str]
+
+
+class ConnectLaunchOptions(TypedDict, total=False):
+    args: Optional[Sequence[str]]
+    artifactsDir: Optional[Union[str, Path]]
+    channel: Optional[str]
+    chromiumSandbox: Optional[bool]
+    downloadsPath: Optional[Union[str, Path]]
+    executablePath: Optional[Union[str, Path]]
+    firefoxUserPrefs: Optional[Dict[str, Union[str, float, bool]]]
+    headless: Optional[bool]
+    ignoreDefaultArgs: Optional[Union[bool, Sequence[str]]]
+    proxy: Optional[ProxySettings]
+    slowMo: Optional[float]
+    timeout: Optional[float]
+
+
 class Cookie(TypedDict, total=False):
     name: str
     value: str
@@ -127,13 +149,6 @@ class PdfMargins(TypedDict, total=False):
 class Position(TypedDict):
     x: float
     y: float
-
-
-class ProxySettings(TypedDict, total=False):
-    server: str
-    bypass: Optional[str]
-    username: Optional[str]
-    password: Optional[str]
 
 
 class RecordVideoSize(TypedDict):

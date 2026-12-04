@@ -16,6 +16,7 @@
 
 import asyncio
 import datetime
+import json
 import math
 import os
 import re
@@ -331,6 +332,15 @@ async def test_EV_032_should_return_complex_objects(page: Page) -> None:
     assert result == object
 
 
+async def test_EV_138_should_pass_a_deeply_nested_argument(page: Page) -> None:
+    argument: Any = 0
+    for _ in range(100):
+        argument = {"children": [argument]}
+    assert await page.evaluate(
+        "value => JSON.stringify(value)", argument
+    ) == json.dumps(argument, separators=(",", ":"))
+
+
 async def test_EV_033_should_return_na_n(page: Page) -> None:
     result = await page.evaluate("() => NaN")
     assert object_is(result, float("nan")) is True
@@ -526,6 +536,11 @@ async def test_EV_047_should_return_undefined_for_non_serializable_objects(
     page: Page,
 ) -> None:
     assert await page.evaluate("() => function() {}") is None
+    assert await page.evaluate("() => [function() {}, 1]") == [None, 1]
+    assert await page.evaluate("() => ({ f: function() {}, n: 1 })") == {
+        "f": None,
+        "n": 1,
+    }
 
 
 async def test_EV_048_should_throw_for_too_deep_reference_chain(
@@ -566,7 +581,7 @@ async def test_EV_049_should_throw_for_too_deep_reference_chain_2(
                   node = { child: node };
                 return node;
             }""",
-            200,
+            400,
         )
 
 

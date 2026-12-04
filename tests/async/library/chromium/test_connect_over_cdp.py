@@ -24,7 +24,7 @@ import urllib.parse
 import urllib.request
 from contextlib import suppress
 from pathlib import Path
-from typing import Any, Dict, Generator, List, Optional
+from typing import Any, Callable, Dict, Generator, List, Optional
 
 import pytest
 
@@ -694,6 +694,9 @@ async def test_CD_055_should_work_with_registered_selector_engines(
 ) -> None:
     browser_server = await launch(browser_type, launch_arguments, port)
     try:
+        existing_page = await browser_server.new_page()
+        await existing_page.set_content("<div>existing</div>")
+        await existing_page.evaluate("() => console.log(document.querySelector('div'))")
         # Python: invoke the engine factory, as the JS function argument does.
         await playwright.selectors.register(
             "cdpTag",
@@ -703,6 +706,10 @@ async def test_CD_055_should_work_with_registered_selector_engines(
     }))()""",
         )
         cdp_browser = await browser_type.connect_over_cdp(f"http://127.0.0.1:{port}/")
+        assert (
+            await cdp_browser.contexts[0].pages[0].locator("cdpTag=div").text_content()
+            == "existing"
+        )
         page = await cdp_browser.contexts[0].new_page()
         await page.set_content("<div>hello</div>")
         assert await page.locator("cdpTag=div").text_content() == "hello"
@@ -1037,6 +1044,30 @@ async def test_CD_035_no_defaults_should_not_affect_new_contexts(
         await browser_server.close()
 
 
+async def test_CD_058_should_click_in_a_background_page_with_no_defaults(
+    browser_type: BrowserType, launch_arguments: Dict, port: int
+) -> None:
+    browser_server = await launch(browser_type, launch_arguments, port)
+    try:
+        browser = await browser_type.connect_over_cdp(
+            endpoint_url=f"http://127.0.0.1:{port}/", no_defaults=True
+        )
+        default_context = browser.contexts[0]
+        page = await default_context.new_page()
+        await page.set_content(
+            """<button onclick="this.textContent = 'Clicked'">Click me</button>"""
+        )
+        other_page = await default_context.new_page()
+        await other_page.bring_to_front()
+
+        await page.get_by_role("button").click(timeout=5000)
+        await expect(page.get_by_role("button")).to_have_text("Clicked")
+
+        await browser.close()
+    finally:
+        await browser_server.close()
+
+
 async def test_CD_054_should_not_wait_for_a_busy_page_longer_than_max_page_attach_time(
     browser_type: BrowserType, server: Server, launch_arguments: Dict, port: int
 ) -> None:
@@ -1092,6 +1123,124 @@ async def test_CD_054_should_not_wait_for_a_busy_page_longer_than_max_page_attac
         await cdp_browser1.close()
     finally:
         await browser_server.close()
+
+
+async def test_CD_057_should_connect_to_an_existing_page_that_activated_a_prerender(
+    browser_type: BrowserType,
+    create_user_data_dir: Callable[[], Path],
+    headless: bool,
+    server: Server,
+    browser_channel: Optional[str],
+) -> None:
+    if browser_channel:
+        pytest.skip("Test default channel only")
+
+    # Chromium does not prerender in a tab with a DevTools session attached, so the tab
+    # must prerender and activate before anything connects to it. Launch the browser
+    # without Playwright and open the tab through the http endpoint.
+    def page_a(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+        request.write(
+            b"""
+      <script type="speculationrules">{"prerender":[{"source":"list","urls":["/prerender-b.html"]}]}</script>
+      <a id="go" href="/prerender-b.html">go</a>
+      <script>setTimeout(() => go.click(), 1000)</script>
+    """
+        )
+        request.finish()
+
+    def page_b(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+        request.write(
+            b"""<title>Page B</title><button onclick="alert('hi')">button</button>"""
+        )
+        request.finish()
+
+    server.set_route("/prerender-a.html", page_a)
+    server.set_route("/prerender-b.html", page_b)
+    browser_process = ChildProcess(
+        [
+            browser_type.executable_path,
+            *(["--headless=new"] if headless else []),
+            "--remote-debugging-port=0",
+            "--user-data-dir=" + str(create_user_data_dir()),
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--no-sandbox",
+            # Without these, the browser can wait for the system key storage and never load the page.
+            "--password-store=basic",
+            "--use-mock-keychain",
+        ]
+    )
+    try:
+        # The browser prints the endpoint when it starts to listen.
+        await asyncio.to_thread(
+            browser_process.wait_for_output, "DevTools listening on ws://"
+        )
+        endpoint = re.search(
+            r"DevTools listening on ws://([^/]+)/", browser_process.output
+        )
+        assert endpoint
+        endpoint_url = f"http://{endpoint[1]}/"
+        request = urllib.request.Request(
+            endpoint_url + "json/new?" + server.PREFIX + "/prerender-a.html",
+            method="PUT",
+        )
+
+        def new_target() -> str:
+            with urllib.request.urlopen(request) as response:
+                return str(json.load(response)["id"])
+
+        target_id = await asyncio.to_thread(new_target)
+        # Wait for the tab to activate the prerendered page.
+        deadline = asyncio.get_running_loop().time() + 10
+        while True:
+            targets = json.loads(
+                await asyncio.to_thread(http_get, endpoint_url + "json/list")
+            )
+            target_url = next(
+                (target["url"] for target in targets if target["id"] == target_id), None
+            )
+            if (
+                target_url == server.PREFIX + "/prerender-b.html"
+                or asyncio.get_running_loop().time() > deadline
+            ):
+                break
+            await asyncio.sleep(0.1)
+        assert target_url == server.PREFIX + "/prerender-b.html"
+
+        cdp_browser = await browser_type.connect_over_cdp(endpoint_url)
+        page = next(
+            (
+                page
+                for page in cdp_browser.contexts[0].pages
+                if page.url == server.PREFIX + "/prerender-b.html"
+            ),
+            None,
+        )
+        assert page
+        assert await page.title() == "Page B"
+        # Make sure the page was actually prerendered, otherwise this test is not testing anything.
+        assert (
+            await page.evaluate(
+                "() => performance.getEntriesByType('navigation')[0].activationStart"
+            )
+            > 0
+        )
+        assert await page.locator("button").bounding_box()
+        session = await page.context.new_cdp_session(page.main_frame)
+        assert (
+            await session.send("Runtime.evaluate", {"expression": "document.title"})
+        )["result"]["value"] == "Page B"
+        async with page.expect_event("dialog") as dialog_info:
+            click = asyncio.ensure_future(page.locator("button").click())
+        dialog = await dialog_info.value
+        assert dialog.message == "hi"
+        await dialog.dismiss()
+        await click
+        await cdp_browser.close()
+    finally:
+        browser_process.kill()
 
 
 async def test_CD_053_should_connect_when_another_client_inspects_a_terminated_shared_worker(

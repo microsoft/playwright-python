@@ -43,6 +43,9 @@ module.exports = {
   // Classes whose methods hide themselves from pytest tracebacks.
   tracebackHideClasses: ['PageAssertions', 'LocatorAssertions', 'APIResponseAssertions'],
 
+  // CDP methods emit protocol event names that the API docs cannot enumerate.
+  dynamicEventClasses: ['CDPSession'],
+
   // Members that Python has but the docs do not describe. They get no docstring.
   extraMembers: {
     // playwright["chromium"] picks a browser type by name.

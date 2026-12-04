@@ -129,14 +129,24 @@ class Screencast:
         self._started = True
         if on_frame:
             self._on_frame = on_frame
-        result = await self._page._channel.screencastStart(
-            size=size,
-            quality=quality,
-            fps=fps,
-            sendFrames=bool(on_frame),
-            record=bool(path),
-            timeout=NO_TIMEOUT,
-        )
+        try:
+            result = await self._page._channel.screencastStart(
+                size=size,
+                quality=quality,
+                fps=fps,
+                sendFrames=bool(on_frame),
+                record=bool(path),
+                format=(
+                    "mp4"
+                    if path is not None and str(path).lower().endswith(".mp4")
+                    else None
+                ),
+                timeout=NO_TIMEOUT,
+            )
+        except Exception:
+            self._started = False
+            self._on_frame = None
+            raise
         if result["artifact"]:
             self._artifact = Artifact.from_(result["artifact"])
             self._save_path = path
