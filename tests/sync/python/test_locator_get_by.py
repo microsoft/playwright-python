@@ -14,11 +14,15 @@
 
 """Python only: tests of behaviors that no upstream test covers."""
 
+import re
 
-from playwright.sync_api import Page, expect
+import pytest
+
+from playwright.sync_api import Error, Page, expect
 
 
 def test_get_by_text(page: Page) -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3403.
     page.set_content("<div><div>yo</div><div>ya</div><div>\nye  </div></div>")
 
     expect(page.get_by_text("yo")).to_have_count(1)
@@ -38,3 +42,20 @@ def test_get_by_text(page: Page) -> None:
         page.get_by_text("Hello", exact=True).evaluate("e => e.outerHTML")
         == "<div>Hello</div>"
     )
+    expect(page.get_by_text(re.compile(r"^(?i:hello)$"))).to_have_count(1)
+
+    for source in [
+        r"\AHello",
+        r"Hello\Z",
+        r"Hel{,2}o",
+        r"(?P<name>Hello)",
+        r"(?i)hello",
+        r"Hello(?#comment)",
+    ]:
+        with pytest.raises(Error, match="Unsupported re.Pattern syntax .*JavaScript"):
+            page.get_by_text(re.compile(source)).count()
+
+    page.set_content(r"<div>\A\Z{,5}</div><div>{,5}</div><div>]</div>")
+    expect(page.get_by_text(re.compile(r"^\\A\\Z\{,5\}$"))).to_have_count(1)
+    expect(page.get_by_text(re.compile(r"^[{,5}]+$"))).to_have_count(1)
+    expect(page.get_by_text(re.compile(r"^[\]]+$"))).to_have_count(1)

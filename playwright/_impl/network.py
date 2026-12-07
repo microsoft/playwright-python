@@ -915,6 +915,9 @@ class WebSocketRouteHandler:
         # (e.g. page.routeWebSocket()) rather than silently failing later.
         if isinstance(url, str):
             resolve_glob_to_regex_pattern(base_url, url, True)
+        # Python: reject unsupported regexes before registering the handler.
+        elif isinstance(url, re.Pattern):
+            escape_regex_flags(url)
 
     @staticmethod
     def prepare_interception_patterns(
@@ -1246,6 +1249,9 @@ class RouteHandler:
         # (e.g. page.route()) rather than silently aborting requests later.
         if isinstance(url, str):
             resolve_glob_to_regex_pattern(base_url, url)
+        # Python: reject unsupported regexes before registering the handler.
+        elif isinstance(url, re.Pattern):
+            escape_regex_flags(url)
 
     @staticmethod
     def prepare_interception_patterns(
