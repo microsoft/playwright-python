@@ -1,4 +1,4 @@
-name: CI
+name: "PR: tests"
 
 on:
   push:
@@ -56,7 +56,7 @@ jobs:
       fail-fast: false
       matrix:
         # Linux and Windows run on the 64-core runners of the organization, as
-        # upstream's tests_primary.yml; macOS on the hosted runner.
+        # upstream's pr-tests-primary.yml; macOS on the hosted runner.
         # 3.12 is our most used Python version (base)
         os: [playwright-x64-ubuntu24-64-core, playwright-x64-server2025-64-core, macos-15-xlarge]
         python-version: ['3.12']
