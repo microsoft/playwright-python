@@ -1,9 +1,10 @@
-name: Publish
+name: "Release: publish to PyPI"
 
 # Builds the wheels of a release tag and uploads them to PyPI. Uses PyPI trusted
 # publishing: PyPI trusts this workflow file in the "pypi" environment, so no
-# PyPI token is stored. Runs when a release is published. To publish an existing
-# tag, run it by hand with the tag name.
+# PyPI token is stored. PyPI knows the file by its name, publish.yml: do not
+# rename it. Runs when a release is published. To publish an existing tag, run
+# it by hand with the tag name.
 on:
   release:
     types: [published]

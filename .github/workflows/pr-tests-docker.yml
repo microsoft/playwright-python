@@ -1,8 +1,8 @@
-name: Test Docker
+name: "PR: tests docker"
 on:
   push:
     paths:
-      - '.github/workflows/test_docker.yml'
+      - '.github/workflows/pr-tests-docker.yml'
       - 'setup.py'
       - '**/Dockerfile.*'
     branches:
@@ -10,7 +10,7 @@ on:
       - release-*
   pull_request:
     paths:
-      - '.github/workflows/test_docker.yml'
+      - '.github/workflows/pr-tests-docker.yml'
       - 'setup.py'
       - '**/Dockerfile.*'
     branches:
@@ -89,7 +89,7 @@ jobs:
         # into the container: this wheel build reuses that driver, and needs no
         # Node.js in the image.
         docker exec playwright-docker-test python -m build --wheel
-    # As in ci.yml: the dot reporter (scripts/pytest_dot_reporter.py, found through
+    # As in pr-tests.yml: the dot reporter (scripts/pytest_dot_reporter.py, found through
     # PYTHONPATH), and 16 workers.
     - name: Test Sync API
       run: docker exec playwright-docker-test xvfb-run --auto-servernum --server-args="-screen 0 1280x960x24" pytest tests/sync -n 16 -p pytest_dot_reporter -rfE --color=yes

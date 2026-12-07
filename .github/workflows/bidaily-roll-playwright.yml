@@ -3,7 +3,7 @@
 # release-1.xx. Starts the Playwright bot with the task below. The bot starts from the branch,
 # does the roll with the playwright-roll skill of that branch, and opens the pull request to the
 # branch as the app.
-name: "Agent: roll Playwright"
+name: "Bidaily: roll Playwright PR"
 
 on:
   # Mon, Wed and Fri at 9:17 UTC: 2:17 at night Pacific time, 1:17 in winter. Not on the hour, when
@@ -68,7 +68,7 @@ jobs:
           echo "::error::branch must be main or release-1.xx, got '$BRANCH'"
           exit 1
         fi
-        task="Roll the $BRANCH branch of Playwright Python to $REF of microsoft/playwright, as the playwright-roll skill, .claude/skills/playwright-roll/SKILL.md, says. Your checkout is the $BRANCH branch, not main: the old pin is its DRIVER_VERSION. The pull request goes to the $BRANCH branch. In the pull-request call, base is $BRANCH, commit is the output of git rev-parse origin/$BRANCH, and the patch is against that commit. When the roll is not complete, open the pull request anyway: the pin and the generated files are a start for a maintainer. Say in it what is left."
+        task="Roll the $BRANCH branch of Playwright Python to $REF of microsoft/playwright, as the playwright-roll skill, .claude/skills/playwright-roll/SKILL.md, says. Your checkout is the $BRANCH branch, not main: the old pin is its DRIVER_VERSION. When the old pin already is the commit to roll to, open no pull request, and say so in the summary. The pull request goes to the $BRANCH branch. In the pull-request call, base is $BRANCH, commit is the output of git rev-parse origin/$BRANCH, and the patch is against that commit. When the roll is not complete, open the pull request anyway: the pin and the generated files are a start for a maintainer. Say in it what is left."
         gh workflow run task.yml --repo microsoft/devops.playwright.dev --ref main \
           -f repo="$GITHUB_REPOSITORY" -f branch="$BRANCH" -f task="$task"
         echo "Started the roll of $BRANCH to $REF of microsoft/playwright." >> "$GITHUB_STEP_SUMMARY"
