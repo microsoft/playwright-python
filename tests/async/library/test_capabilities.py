@@ -387,6 +387,7 @@ async def test_CA_020_request_fullscreen(
         )
     popup = await popup_info.value
     await popup.wait_for_load_state()
+    await popup.mouse.click(10, 10)
     await popup.evaluate(
         """() => {
             document.addEventListener('keydown', event => {

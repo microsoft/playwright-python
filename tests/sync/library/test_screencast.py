@@ -470,16 +470,18 @@ def test_SC_039_start_should_record_mp4_video_in_chromium(
     context2 = browser2.new_context()
     page1 = context2.new_page()
     page2 = context2.new_page()
-    page1.screencast.start(path=tmp_path / "video3.mp4")
-    page2.screencast.start(path=tmp_path / "video4.mp4")
+    # Read artifactsDir only when no recording runs. The file of a running recording
+    # is open for writing, and it gets the video data before the recording stops.
 
     def saved_videos() -> List[Path]:
         return [
             file for file in artifacts_dir.iterdir() if b"av01" in file.read_bytes()
         ]
 
+    page1.screencast.start(path=tmp_path / "video3.mp4")
     page1.close()
     assert len(saved_videos()) == 1
+    page2.screencast.start(path=tmp_path / "video4.mp4")
     context2.close()
     assert len(saved_videos()) == 2
     browser2.close()

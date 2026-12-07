@@ -380,6 +380,7 @@ def test_CA_020_request_fullscreen(
         page.evaluate("url => window.open(url, 'popup', 'popup')", server.EMPTY_PAGE)
     popup = popup_info.value
     popup.wait_for_load_state()
+    popup.mouse.click(10, 10)
     popup.evaluate(
         """() => {
             document.addEventListener('keydown', event => {
