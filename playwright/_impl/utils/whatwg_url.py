@@ -25,7 +25,9 @@ need are here; there are no setters (no state override).
 import encodings.idna
 import ipaddress
 import re
+import stringprep
 from typing import List, Optional, Union
+from unicodedata import ucd_3_2_0
 
 _SPECIAL_SCHEMES = {
     "ftp": 21,
@@ -59,8 +61,8 @@ _FORBIDDEN_DOMAIN_CODE_POINTS = (
 _LABEL_SEPARATORS = re.compile(
     "[" + "".join(map(chr, (0x2E, 0x3002, 0xFF0E, 0xFF61))) + "]"
 )
-# Sharp s and final sigma: IDNA 2003 maps them, UTS #46 keeps them.
-_DEVIATION_CHARACTERS = re.compile("(" + "|".join(map(chr, (0xDF, 0x3C2))) + ")")
+# Sharp s, final sigma and joiners: IDNA 2003 maps them, UTS #46 keeps them.
+_DEVIATION_CHARACTERS = frozenset(map(chr, (0xDF, 0x3C2, 0x200C, 0x200D)))
 
 
 class URL:
@@ -582,14 +584,17 @@ def _domain_to_ascii(domain: str) -> Optional[str]:
             labels.append(label.lower())
             continue
         try:
-            # UTS #46 keeps the deviation characters that IDNA 2003 maps.
-            label = "".join(
-                (
-                    part
-                    if _DEVIATION_CHARACTERS.fullmatch(part)
-                    else encodings.idna.nameprep(part)
-                )
-                for part in _DEVIATION_CHARACTERS.split(label)
+            # Validate the whole label: splitting at joiners breaks bidi checks
+            # when Arabic combining marks are separated from their letters.
+            encodings.idna.nameprep(label)
+            # UTS #46 keeps deviation characters during nameprep's mapping.
+            label = ucd_3_2_0.normalize(
+                "NFKC",
+                "".join(
+                    c if c in _DEVIATION_CHARACTERS else stringprep.map_table_b2(c)
+                    for c in label
+                    if c in _DEVIATION_CHARACTERS or not stringprep.in_table_b1(c)
+                ),
             )
             if not label.isascii():
                 if label.startswith("xn--"):
