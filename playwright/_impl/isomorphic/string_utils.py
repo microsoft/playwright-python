@@ -21,6 +21,43 @@ from typing import Any, Pattern, Union
 
 from playwright._impl.errors import Error
 
+# Python only: syntax that JavaScript rejects or interprets differently.
+_unsupported_regex_syntax = re.compile(r"\{,[0-9]*\}|\(\?P[<=]|\(\?#|\(\?[aiLmsux]+\)")
+
+
+def _validate_regex_source(source: str) -> None:
+    # Python only: inspect syntax, not escaped literals or character classes.
+    in_class = False
+    index = 0
+    while index < len(source):
+        syntax = None
+        char = source[index]
+        if char == "\\":
+            if not in_class and source.startswith((r"\A", r"\Z", r"\z"), index):
+                syntax = "\\" + source[index + 1]
+            index += 2
+        elif in_class:
+            if char == "]":
+                in_class = False
+            index += 1
+        elif char == "[":
+            in_class = True
+            index += 1
+            if source.startswith("^", index):
+                index += 1
+            if source.startswith("]", index):
+                index += 1
+        else:
+            match = _unsupported_regex_syntax.match(source, index)
+            if match:
+                syntax = match.group()
+            index += 1
+        if syntax is not None:
+            raise Error(
+                f"Unsupported re.Pattern syntax {syntax!r}: "
+                "Playwright uses JavaScript regular expressions."
+            )
+
 
 def escape_regex_flags(pattern: Pattern) -> str:
     flags = ""
@@ -38,6 +75,8 @@ def escape_regex_flags(pattern: Pattern) -> str:
         raise Error(
             "Unexpected re.Pattern flag, only MULTILINE, IGNORECASE and DOTALL are supported."
         )
+    # Python: every regex sent to JavaScript passes through flag serialization.
+    _validate_regex_source(pattern.pattern)
     return flags
 
 

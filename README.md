@@ -16,6 +16,17 @@ Playwright is a Python library to automate [Chromium](https://www.chromium.org/H
 
 [https://playwright.dev/python/docs/api/class-playwright](https://playwright.dev/python/docs/api/class-playwright)
 
+### Regular expressions
+
+Regular expressions sent to the driver or browser use JavaScript syntax, even
+when passed as Python `re.Pattern` objects. For these arguments, use syntax that
+works in both Python and JavaScript. Python-only syntax such as `\A`, `\Z`,
+`{,n}`, `(?P<name>...)`, global inline flags like `(?i)`, and `(?#comment)`
+is not supported and raises an error. Use `{0,n}` instead of `{,n}` and pass
+flags to `re.compile`, for example `re.compile("submit", re.IGNORECASE)`.
+The supported flags are
+`re.IGNORECASE`, `re.MULTILINE`, and `re.DOTALL`.
+
 ## Example
 
 ```py
