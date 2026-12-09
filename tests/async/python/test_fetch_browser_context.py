@@ -44,7 +44,8 @@ async def test_should_reject_file_value_in_form(
 async def test_should_support_query_params(
     context: BrowserContext, server: Server, method: str
 ) -> None:
-    expected_params = {"p1": "v1", "парам2": "знач2"}
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3411.
+    expected_params = {"p1": "v1", "парам2": "знач2", "p3": 0.00005}
     [server_req, _] = await asyncio.gather(
         server.wait_for_request("/empty.html"),
         getattr(context.request, method)(
@@ -56,6 +57,7 @@ async def test_should_support_query_params(
         "v1",
     ]
     assert server_req.args["парам2".encode()][0].decode() == "знач2"
+    assert server_req.args[b"p3"][0].decode() == "0.00005"
 
 
 async def test_should_send_empty_form(context: BrowserContext, server: Server) -> None:
