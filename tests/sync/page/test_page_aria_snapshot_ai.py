@@ -127,6 +127,7 @@ def test_AR_051_should_limit_depth_across_iframe_boundary(page: Page) -> None:
         """
     - navigation [ref=e2]:
       - iframe [ref=e3]:
+        - /baseURI: about:blank
         - list [ref=f1e2]:
           - listitem [ref=f1e3]
   """,
@@ -139,15 +140,19 @@ def test_AR_052_should_stitch_all_frame_snapshots(page: Page, server: Server) ->
     snapshot = snapshot_for_ai(page)
     assert_contains_yaml(
         snapshot,
-        """
+        f"""
     - generic [active] [ref=e1]:
       - iframe [ref=e2]:
+        - /baseURI: {server.PREFIX}/frames/two-frames.html
         - generic [ref=f1e1]:
           - iframe [ref=f1e2]:
+            - /baseURI: {server.PREFIX}/frames/frame.html
             - generic [ref=f3e1]: Hi, I'm frame
           - iframe [ref=f1e3]:
+            - /baseURI: {server.PREFIX}/frames/frame.html
             - generic [ref=f4e1]: Hi, I'm frame
       - iframe [ref=e3]:
+        - /baseURI: {server.PREFIX}/frames/frame.html
         - generic [ref=f2e1]: Hi, I'm frame
   """,
     )
@@ -194,6 +199,23 @@ def test_AR_052_should_stitch_all_frame_snapshots(page: Page, server: Server) ->
         }"""
     )
     assert snapshot_for_ai(page) == snapshot
+
+    page.frame_locator('iframe[name="2frames"]').locator("body").evaluate(
+        """(body, baseURI) => {
+    body.innerHTML = `<base href="${baseURI}"><a style="cursor: pointer" href="${baseURI}guide?query=1#section">Guide</a>`;
+  }""",
+        server.CROSS_PROCESS_PREFIX + "/docs/",
+    )
+    assert_contains_yaml(
+        snapshot_for_ai(page),
+        f"""
+    - generic [active] [ref=e1]:
+      - iframe [ref=e2]:
+        - /baseURI: {server.CROSS_PROCESS_PREFIX}/docs/
+        - link "Guide" [ref=f1e4] [cursor=pointer]:
+          - /url: guide?query=1#section
+  """,
+    )
 
 
 def test_AR_053_should_re_number_refs_across_navigations_but_not_same_document_navigations(
@@ -242,9 +264,11 @@ def test_AR_054_should_persist_iframe_references(page: Page) -> None:
     - list [ref=e2]:
       - listitem [ref=e3]:
         - iframe [ref=e4]:
+          - /baseURI: about:blank
           - button "button1" [ref=f1e2]
       - listitem [ref=e5]:
         - iframe [ref=e6]:
+          - /baseURI: about:blank
           - button "button2" [ref=f2e2]
   """,
     )
@@ -257,6 +281,7 @@ def test_AR_054_should_persist_iframe_references(page: Page) -> None:
       - listitem [ref=e3]
       - listitem [ref=e5]:
         - iframe [ref=e6]:
+          - /baseURI: about:blank
           - button "button2" [ref=f2e2]
   """,
     )
@@ -275,9 +300,11 @@ def test_AR_054_should_persist_iframe_references(page: Page) -> None:
     - list [ref=e2]:
       - listitem [ref=e3]:
         - iframe [ref=e7]:
+          - /baseURI: about:blank
           - button "button1" [ref=f3e2]
       - listitem [ref=e5]:
         - iframe [ref=e6]:
+          - /baseURI: about:blank
           - button "button2" [ref=f2e2]
   """,
     )
@@ -747,6 +774,55 @@ def test_AR_072_should_truncate_data_url_in_link(page: Page) -> None:
     assert b64 not in snapshot
 
 
+def test_AR_174_should_shorten_links_without_changing_their_targets_in_ai_mode(
+    page: Page, server: Server
+) -> None:
+    page.goto(server.EMPTY_PAGE)
+    page.set_content(
+        f"""
+    <base href="{server.PREFIX}/docs/">
+    <style>a {{ cursor: pointer; }}</style>
+    <a href="{server.PREFIX}/docs/guide?query=1#section">Guide</a>
+    <a href="{server.PREFIX}/other?query=2#section">Other</a>
+    <a href="{server.CROSS_PROCESS_PREFIX}/docs/guide?query=3#section">External</a>
+    <a href="{server.PREFIX}/docs/part:one">Colon</a>
+    <a href="{server.PREFIX}//other/path">Double slash</a>
+    <a href="?query=4#section">Query</a>
+    <a href="#section">Fragment</a>
+    <a href="mailto:hello@example.com">Email</a>
+  """
+    )
+    assert_contains_yaml(
+        snapshot_for_ai(page),
+        f"""
+    - generic [active] [ref=e1]:
+      - link "Guide" [ref=e2] [cursor=pointer]:
+        - /url: guide?query=1#section
+      - link "Other" [ref=e3] [cursor=pointer]:
+        - /url: /other?query=2#section
+      - link "External" [ref=e4] [cursor=pointer]:
+        - /url: {server.CROSS_PROCESS_PREFIX}/docs/guide?query=3#section
+      - link "Colon" [ref=e5] [cursor=pointer]:
+        - /url: /docs/part:one
+      - link "Double slash" [ref=e6] [cursor=pointer]:
+        - /url: {server.PREFIX}//other/path
+      - link "Query" [ref=e7] [cursor=pointer]:
+        - /url: "?query=4#section"
+      - link "Fragment" [ref=e8] [cursor=pointer]:
+        - /url: "#section"
+      - link "Email" [ref=e9] [cursor=pointer]:
+        - /url: mailto:hello@example.com
+  """,
+    )
+    assert (
+        f"/url: {server.PREFIX}/docs/guide?query=1#section"
+        in page.locator("body").aria_snapshot()
+    )
+
+    page.locator("base").evaluate("base => base.setAttribute('href', location.href)")
+    assert "/url: /docs/guide?query=1#section" in snapshot_for_ai(page)
+
+
 def test_AR_073_should_gracefully_fallback_when_child_frame_cant_be_captured(
     page: Page, server: Server
 ) -> None:
@@ -917,6 +993,7 @@ def test_AR_079_should_mark_iframe_as_active_when_it_contains_focused_element(
     - generic [ref=e1]:
       - textbox "Regular input" [ref=e2]
       - iframe [active] [ref=e3]:
+        - /baseURI: data:text/html,<input id='iframe-input' placeholder='Input in iframe'>
         - textbox "Input in iframe" [active] [ref=f1e2]
   """,
     )
@@ -968,6 +1045,7 @@ def test_AR_081_should_support_many_properties_on_iframes(page: Page) -> None:
     - generic [ref=e1]:
       - textbox "Regular input" [ref=e2]
       - iframe [active] [ref=e3] [cursor=pointer]:
+        - /baseURI: data:text/html,<input id='iframe-input' placeholder='Input in iframe'/>
         - textbox "Input in iframe" [active] [ref=f1e2]
   """,
     )
@@ -987,14 +1065,17 @@ def test_AR_082_should_snapshot_frameset_pages(page: Page, server: Server) -> No
     snapshot = snapshot_for_ai(page, timeout=3000)
     assert_contains_yaml(
         snapshot,
-        """
+        f"""
     - generic [active] [ref=e1]:
       - generic [ref=e2]:
         - iframe [ref=e3]:
+          - /baseURI: {server.PREFIX}/frame-one.html
           - button "Button one" [ref=f1e2]
         - iframe [ref=e4]:
+          - /baseURI: {server.PREFIX}/frame-two.html
           - button "Button two" [ref=f2e2]
       - iframe [ref=e5]:
+        - /baseURI: {server.PREFIX}/frame-three.html
         - button "Button three" [ref=f3e2]
   """,
     )
@@ -1036,11 +1117,13 @@ def test_AR_084_should_stitch_iframes_inside_a_frameset_frame(
 
     assert_contains_yaml(
         snapshot_for_ai(page),
-        """
+        f"""
     - iframe [ref=e2]:
+      - /baseURI: {server.PREFIX}/frame-with-iframe.html
       - generic [ref=f1e1]:
         - button "In frame" [ref=f1e2]
         - iframe [ref=f1e3]:
+          - /baseURI: {server.PREFIX}/frame-with-iframe.html
           - button "In iframe" [ref=f2e2]
   """,
     )
@@ -1072,9 +1155,11 @@ def test_AR_085_should_stitch_nested_frameset_documents(
 
     assert_contains_yaml(
         snapshot_for_ai(page),
-        """
+        f"""
     - iframe [ref=e2]:
+      - /baseURI: {server.PREFIX}/inner-frameset.html
       - iframe [ref=f1e3]:
+        - /baseURI: {server.PREFIX}/leaf.html
         - button "Leaf button" [ref=f2e2]
   """,
     )
@@ -1313,6 +1398,7 @@ def test_AR_093_should_not_include_hidden_iframes(page: Page) -> None:
         snapshot,
         """
     - iframe [ref=e2]:
+      - /baseURI: about:blank
       - button "Visible" [ref=f1e2]
   """,
     )

@@ -1430,9 +1430,7 @@ class Browser(AsyncContextManager):
         strict_selectors: typing.Optional[bool] = None,
         timezone_id: typing.Optional[str] = None,
         user_agent: typing.Optional[str] = None,
-        viewport: typing.Optional[
-            typing.Union[Literal["maximized"], ViewportSize]
-        ] = None,
+        viewport: typing.Optional[ViewportSize] = None,
     ) -> "BrowserContext":
         """Browser.new_context
 
@@ -1592,19 +1590,9 @@ class Browser(AsyncContextManager):
             for a list of supported timezone IDs. Defaults to the system timezone.
         user_agent : Union[str, None]
             Specific user agent to use in this context.
-        viewport : Union["maximized", {width: int, height: int}, None]
+        viewport : Union[{width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
-            viewport. Learn more about [viewport emulation](../emulation.md#viewport). Use `viewport="maximized"` to disable
-            viewport emulation and maximize native browser windows.  This is only supported in headed mode and does not enter
-            fullscreen mode or trigger the web Fullscreen API.
-
-            On Linux with X11, native window maximization requires a window manager.  Xvfb alone does not provide one.  Use a
-            fixed viewport if you need consistent page dimensions without a window manager.
-
-            **NOTE** The `no_viewport=True` and `viewport="maximized"` values opt out from the default presets and make
-            viewport depend on the host window size defined by the operating system.  It makes the execution of the tests
-            non-deterministic.
-
+            viewport. Learn more about [viewport emulation](../emulation.md#viewport).
 
         Returns
         -------
@@ -1702,9 +1690,7 @@ class Browser(AsyncContextManager):
         strict_selectors: typing.Optional[bool] = None,
         timezone_id: typing.Optional[str] = None,
         user_agent: typing.Optional[str] = None,
-        viewport: typing.Optional[
-            typing.Union[Literal["maximized"], ViewportSize]
-        ] = None,
+        viewport: typing.Optional[ViewportSize] = None,
     ) -> "Page":
         """Browser.new_page
 
@@ -1848,19 +1834,9 @@ class Browser(AsyncContextManager):
             for a list of supported timezone IDs. Defaults to the system timezone.
         user_agent : Union[str, None]
             Specific user agent to use in this context.
-        viewport : Union["maximized", {width: int, height: int}, None]
+        viewport : Union[{width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
-            viewport. Learn more about [viewport emulation](../emulation.md#viewport). Use `viewport="maximized"` to disable
-            viewport emulation and maximize native browser windows.  This is only supported in headed mode and does not enter
-            fullscreen mode or trigger the web Fullscreen API.
-
-            On Linux with X11, native window maximization requires a window manager.  Xvfb alone does not provide one.  Use a
-            fixed viewport if you need consistent page dimensions without a window manager.
-
-            **NOTE** The `no_viewport=True` and `viewport="maximized"` values opt out from the default presets and make
-            viewport depend on the host window size defined by the operating system.  It makes the execution of the tests
-            non-deterministic.
-
+            viewport. Learn more about [viewport emulation](../emulation.md#viewport).
 
         Returns
         -------
@@ -2844,7 +2820,8 @@ class BrowserContext(AsyncContextManager):
         ```
 
         **NOTE** When no `page.on('dialog')` or `browser_context.on('dialog')` listeners are present, all dialogs are
-        automatically dismissed."""
+        automatically dismissed, except `beforeunload` dialogs, which are automatically accepted.
+        """
 
     @typing.overload
     def on(
@@ -3092,7 +3069,8 @@ class BrowserContext(AsyncContextManager):
         ```
 
         **NOTE** When no `page.on('dialog')` or `browser_context.on('dialog')` listeners are present, all dialogs are
-        automatically dismissed."""
+        automatically dismissed, except `beforeunload` dialogs, which are automatically accepted.
+        """
 
     @typing.overload
     def once(
@@ -4369,9 +4347,7 @@ class BrowserType(AsyncBase):
         timezone_id: typing.Optional[str] = None,
         traces_dir: typing.Optional[typing.Union[str, pathlib.Path]] = None,
         user_agent: typing.Optional[str] = None,
-        viewport: typing.Optional[
-            typing.Union[Literal["maximized"], ViewportSize]
-        ] = None,
+        viewport: typing.Optional[ViewportSize] = None,
     ) -> "BrowserContext":
         """BrowserType.launch_persistent_context
 
@@ -4581,19 +4557,9 @@ class BrowserType(AsyncBase):
             If specified, traces are saved into this directory.
         user_agent : Union[str, None]
             Specific user agent to use in this context.
-        viewport : Union["maximized", {width: int, height: int}, None]
+        viewport : Union[{width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
-            viewport. Learn more about [viewport emulation](../emulation.md#viewport). Use `viewport="maximized"` to disable
-            viewport emulation and maximize native browser windows.  This is only supported in headed mode and does not enter
-            fullscreen mode or trigger the web Fullscreen API.
-
-            On Linux with X11, native window maximization requires a window manager.  Xvfb alone does not provide one.  Use a
-            fixed viewport if you need consistent page dimensions without a window manager.
-
-            **NOTE** The `no_viewport=True` and `viewport="maximized"` values opt out from the default presets and make
-            viewport depend on the host window size defined by the operating system.  It makes the execution of the tests
-            non-deterministic.
-
+            viewport. Learn more about [viewport emulation](../emulation.md#viewport).
 
         Returns
         -------
@@ -10893,7 +10859,11 @@ class Locator(AsyncBase):
         1. Includes element references `[ref=e2]`. 2. Does not wait for an element matching the locator, and throws when
            no elements match. 3. Includes snapshots of `<iframe>`s inside the target. 4. Can omit names that repeat
            printed descendants, such as a heading containing a link. Names that identify dialogs, landmarks, groups,
-           tables and table headers are retained.
+           tables and table headers are retained. 5. Shortens link URLs relative to `document.baseURI` when possible,
+           otherwise uses a path starting with `/` for links on the same origin, or a full URL. Query strings and
+           fragments are preserved, so resolving the printed URL against `document.baseURI` gives the original target.
+           6. Includes `/baseURI` on iframe nodes for resolving links inside each iframe. For the top-level document,
+           the base URI is normally the page URL.
 
         Parameters
         ----------
@@ -10951,6 +10921,7 @@ class Locator(AsyncBase):
         - Boolean and value properties for element state flags: `checked`, `disabled`, `expanded`, `active`, `invalid`,
           `level`, `pressed`, `required` and `selected`.
         - Additional element properties, for example `url` for links and `placeholder` for text boxes.
+        - `baseURI` Base URI of an iframe document in AI-optimized snapshots, used to resolve links in its children.
         - `ref` Element reference for AI-optimized snapshots.
         - `cursor` Set to `\"pointer\"` for clickable elements in AI-optimized snapshots.
         - `box` Bounding box of the element when `boxes` is set.
@@ -19238,7 +19209,8 @@ class Page(AsyncContextManager):
         ```
 
         **NOTE** When no `page.on('dialog')` or `browser_context.on('dialog')` listeners are present, all dialogs are
-        automatically dismissed."""
+        automatically dismissed, except `beforeunload` dialogs, which are automatically accepted.
+        """
 
     @typing.overload
     def on(
@@ -19518,7 +19490,8 @@ class Page(AsyncContextManager):
         ```
 
         **NOTE** When no `page.on('dialog')` or `browser_context.on('dialog')` listeners are present, all dialogs are
-        automatically dismissed."""
+        automatically dismissed, except `beforeunload` dialogs, which are automatically accepted.
+        """
 
     @typing.overload
     def once(

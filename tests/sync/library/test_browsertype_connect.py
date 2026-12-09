@@ -525,6 +525,7 @@ def test_BT_046_should_send_extra_headers_with_connect_request(
     connect: Callable[..., Browser],
     server: Server,
 ) -> None:
+    server.once_web_socket_connection(lambda ws: ws.sendClose())
     request_future = server.wait_for_web_socket_connection_request()
     with suppress(Error):
         connect(
@@ -533,7 +534,6 @@ def test_BT_046_should_send_extra_headers_with_connect_request(
                 "User-Agent": "Playwright",
                 "foo": "bar",
             },
-            timeout=100,
         )
     wait_for_future(playwright._loop, playwright._dispatcher_fiber, request_future)
     request = request_future.result()
@@ -1874,6 +1874,25 @@ def test_BT_105_run_server_should_exit_when_stdin_closes(
     server.process.stdin.close()
     # Python: a zero return code means exitCode: 0 and signal: null.
     assert server.exit_code() == 0
+
+
+def test_BT_108_run_server_should_accept_only_the_host_headers_from_allowed_hosts(
+    connect: Callable[..., Browser],
+) -> None:
+    server = RunServer(allowed_hosts=["playwright:3000", "pw.example.com"])
+    for host in ["playwright:3000", "pw.example.com"]:
+        browser = connect(server.ws_endpoint, headers={"Host": host})
+        page = browser.new_page()
+        assert page.evaluate("1 + 2") == 3
+        browser.close()
+    with pytest.raises(Error) as host_error:
+        connect(server.ws_endpoint, headers={"Host": "other:3000"})
+    assert "403 Forbidden" in host_error.value.message
+    # The list replaces the default one.
+    with pytest.raises(Error) as default_host_error:
+        connect(server.ws_endpoint)
+    assert "403 Forbidden" in default_host_error.value.message
+    server.close()
 
 
 def test_BT_094_should_filter_local_paths_from_unsafe_launch_options(

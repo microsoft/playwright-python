@@ -375,8 +375,12 @@ def test_CC_014_browser_should_keep_supporting_http(
     page.close()
 
 
-def test_CC_015_browser_should_pass_through_to_non_matching_origin_with_self_signed_cert(
-    browser: Browser, assetdir: Path, https_server: Server
+def test_CC_015_browser_should_load_non_matching_origin_with_self_signed_cert_when_ignore_https_errors_is_set(
+    browser: Browser,
+    assetdir: Path,
+    https_server: Server,
+    browser_name: str,
+    is_mac: bool,
 ) -> None:
     def handle(request: TestServerRequest) -> None:
         request.setResponseCode(200)
@@ -388,29 +392,86 @@ def test_CC_015_browser_should_pass_through_to_non_matching_origin_with_self_sig
 
     https_server.set_route("/hello.html", handle)
     page = browser.new_page(
+        ignore_https_errors=True,
         client_certificates=[client_certificate(assetdir, "https://not-matching.com")],
     )
-    page.goto(https_server.PREFIX + "/hello.html")
+    prefix = (
+        https_server.PREFIX.replace("localhost", "local.playwright")
+        if browser_name == "webkit" and is_mac
+        else https_server.PREFIX
+    )
+    page.goto(prefix + "/hello.html")
     expect(page.get_by_test_id("message")).to_have_text("hello")
     page.close()
 
 
-def test_CC_016_browser_should_not_intercept_tls_for_origins_without_a_client_certificate(
-    browser: Browser, assetdir: Path, https_server: Server
+def test_CC_042_browser_should_reject_self_signed_cert_of_non_matching_origin_by_default(
+    browser: Browser,
+    assetdir: Path,
+    https_server: Server,
+    browser_name: str,
+    is_mac: bool,
 ) -> None:
-    # If the proxy intercepted this origin, the browser would see its self-signed cert (CN=localhost)
-    # instead of the real server cert (CN=playwright-test upstream).
+    request_count = 0
+
+    def handle(request: TestServerRequest) -> None:
+        nonlocal request_count
+        request_count += 1
+        request.finish()
+
+    https_server.set_route("/empty.html", handle)
     page = browser.new_page(
         client_certificates=[client_certificate(assetdir, "https://not-matching.com")],
     )
-    response = page.goto(https_server.EMPTY_PAGE)
+    url = (
+        https_server.EMPTY_PAGE.replace("localhost", "local.playwright")
+        if browser_name == "webkit" and is_mac
+        else https_server.EMPTY_PAGE
+    )
+    response = page.goto(url)
     assert response
-    assert response.ok is True
-    security_details = response.security_details()
-    assert security_details
-    subject_name = security_details.get("subjectName")
-    assert subject_name
-    assert "playwright-test" in subject_name
+    assert response.status == 503
+    expect(
+        page.get_by_text("Playwright client-certificate error: self-signed certificate")
+    ).to_be_visible()
+    assert request_count == 0
+    page.close()
+
+
+def test_CC_043_browser_should_reject_request_to_server_with_self_signed_cert_by_default(
+    browser: Browser,
+    assetdir: Path,
+    server: Server,
+    https_server: Server,
+    browser_name: str,
+    is_mac: bool,
+) -> None:
+    request_count = 0
+
+    def handle(request: TestServerRequest) -> None:
+        nonlocal request_count
+        request_count += 1
+        request.write(b"{}")
+        request.finish()
+
+    https_server.set_route("/data.json", handle)
+    page = browser.new_page(
+        client_certificates=[client_certificate(assetdir, "https://not-matching.com")],
+    )
+    page.goto(server.EMPTY_PAGE)
+    prefix = (
+        https_server.PREFIX.replace("localhost", "local.playwright")
+        if browser_name == "webkit" and is_mac
+        else https_server.PREFIX
+    )
+    with page.expect_response(prefix + "/data.json") as response_info:
+        page.evaluate(
+            "url => fetch(url, { mode: 'no-cors' }).catch(() => {})",
+            prefix + "/data.json",
+        )
+    response = response_info.value
+    assert response.status == 503
+    assert request_count == 0
     page.close()
 
 

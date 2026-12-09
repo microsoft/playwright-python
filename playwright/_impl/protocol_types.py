@@ -542,8 +542,8 @@ class BrowserContextInitializerOptionsRecordVideo(TypedDict):
 
 
 class BrowserContextInitializerOptions(TypedDict):
+    noDefaultViewport: NotRequired[bool]
     viewport: NotRequired[BrowserContextInitializerOptionsViewport]
-    viewportMode: NotRequired[Literal["none", "maximized", "fixed"]]
     screen: NotRequired[BrowserContextInitializerOptionsScreen]
     ignoreHTTPSErrors: NotRequired[bool]
     clientCertificates: NotRequired[
