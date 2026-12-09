@@ -137,14 +137,10 @@ jobs:
     - name: Test Wheel Installation
       run: $CI_ENV_EXEC pytest tests/test_installation.py::test_install --browser=${{ matrix.browser }}
     - name: Test Sync API
-      env:
-        PWTEST_NO_WINDOW_MANAGER: ${{ runner.os == 'Linux' && '1' || '' }}
       run: $CI_ENV_EXEC pytest tests/sync --browser=${{ matrix.browser }} -n ${{ env.WORKERS }} -p pytest_dot_reporter -rfE --color=yes
     - name: Test Async API
       # Also after a failed sync step: the two suites report on their own.
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-      env:
-        PWTEST_NO_WINDOW_MANAGER: ${{ runner.os == 'Linux' && '1' || '' }}
       run: $CI_ENV_EXEC pytest tests/async --browser=${{ matrix.browser }} -n ${{ env.WORKERS }} -p pytest_dot_reporter -rfE --color=yes
 
   test-stable:
@@ -194,14 +190,10 @@ jobs:
     - name: Common Tests
       run: $CI_ENV_EXEC pytest tests/common --browser=chromium --browser-channel=${{ matrix.browser-channel }}
     - name: Test Sync API
-      env:
-        PWTEST_NO_WINDOW_MANAGER: ${{ runner.os == 'Linux' && '1' || '' }}
       run: $CI_ENV_EXEC pytest tests/sync --browser=chromium --browser-channel=${{ matrix.browser-channel }} -n ${{ env.WORKERS }} -p pytest_dot_reporter -rfE --color=yes
     - name: Test Async API
       # Also after a failed sync step: the two suites report on their own.
       if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-      env:
-        PWTEST_NO_WINDOW_MANAGER: ${{ runner.os == 'Linux' && '1' || '' }}
       run: $CI_ENV_EXEC pytest tests/async --browser=chromium --browser-channel=${{ matrix.browser-channel }} -n ${{ env.WORKERS }} -p pytest_dot_reporter -rfE --color=yes
 
   sdist:
