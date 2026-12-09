@@ -19,8 +19,6 @@ the page and launch_persistent of this module are always headed, and the tests s
 when there is no display.
 """
 
-import os
-import sys
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional, Tuple
@@ -332,98 +330,6 @@ def test_HE_011_should_not_override_viewport_size_when_passed_null(
         "() => window.outerWidth === 500 && window.outerHeight === 450"
     )
     context.close()
-
-
-def window_is_maximized(page: Page, browser_name: str) -> bool:
-    use_screen_height = browser_name == "firefox" and sys.platform == "darwin"
-    return page.evaluate(
-        """useScreenHeight => {
-      // Firefox maximizes behind the macOS Dock, beyond screen.availHeight.
-      const expectedHeight = useScreenHeight ? screen.height - screenY : screen.availHeight;
-      return Math.abs(outerWidth - screen.availWidth) <= 20 && Math.abs(outerHeight - expectedHeight) <= 20;
-    }""",
-        use_screen_height,
-    )
-
-
-def test_HE_017_maximized_viewport_should_create_context_in_maximized_window_without_entering_fullscreen(
-    browser: Browser, browser_name: str
-) -> None:
-    if os.environ.get("PWTEST_NO_WINDOW_MANAGER") == "1":
-        pytest.skip("native maximization requires a window manager")
-    context = browser.new_context(viewport="maximized")
-    page = context.new_page()
-    assert window_is_maximized(page, browser_name)
-    assert page.evaluate("() => document.fullscreenElement") is None
-    context.close()
-
-
-def test_HE_018_maximized_viewport_should_open_shift_clicked_links_in_maximized_windows(
-    browser: Browser, browser_name: str, server: Server
-) -> None:
-    if os.environ.get("PWTEST_NO_WINDOW_MANAGER") == "1":
-        pytest.skip("native maximization requires a window manager")
-    context = browser.new_context(viewport="maximized")
-    page = context.new_page()
-    page.set_content(f'<a href="{server.EMPTY_PAGE}">link</a>')
-    with context.expect_page() as popup_info:
-        page.click("a", modifiers=["Shift"])
-    popup = popup_info.value
-    assert window_is_maximized(popup, browser_name)
-    context.close()
-
-
-def test_HE_019_maximized_viewport_should_respect_explicitly_sized_popup_geometry(
-    browser: Browser, browser_name: str, server: Server
-) -> None:
-    context = browser.new_context(viewport="maximized")
-    page = context.new_page()
-    page.goto(server.EMPTY_PAGE)
-    with page.expect_popup() as popup_info:
-        page.evaluate(
-            "() => window.open('', '_blank', 'left=100,top=100,width=320,height=320')"
-        )
-    popup = popup_info.value
-    assert popup.evaluate("() => ({ width: innerWidth, height: innerHeight })") == {
-        "width": 320,
-        "height": 320,
-    }
-    assert not window_is_maximized(popup, browser_name)
-    context.close()
-
-
-def test_HE_020_maximized_viewport_should_override_maximized_viewport_when_resizing_a_page(
-    browser: Browser, browser_name: str
-) -> None:
-    if os.environ.get("PWTEST_NO_WINDOW_MANAGER") == "1":
-        pytest.skip("native maximization requires a window manager")
-    context = browser.new_context(viewport="maximized")
-    page = context.new_page()
-    assert window_is_maximized(page, browser_name)
-    outer_size = page.evaluate("() => ({ width: outerWidth, height: outerHeight })")
-    page.set_viewport_size({"width": 567, "height": 345})
-    assert page.viewport_size == {"width": 567, "height": 345}
-    assert page.evaluate(
-        "() => ({ width: window.innerWidth, height: window.innerHeight })"
-    ) == {"width": 567, "height": 345}
-    assert page.evaluate(
-        "size => outerWidth < size.width && outerHeight < size.height", outer_size
-    )
-    assert not window_is_maximized(page, browser_name)
-    new_page = context.new_page()
-    assert new_page.viewport_size is None
-    assert window_is_maximized(new_page, browser_name)
-    assert page.viewport_size == {"width": 567, "height": 345}
-    context.close()
-
-
-def test_HE_021_maximized_viewport_should_launch_persistent_context_in_maximized_window(
-    browser_name: str, launch_persistent: LaunchPersistent
-) -> None:
-    if os.environ.get("PWTEST_NO_WINDOW_MANAGER") == "1":
-        pytest.skip("native maximization requires a window manager")
-    _, page = launch_persistent(viewport="maximized")
-    assert window_is_maximized(page, browser_name)
 
 
 def test_HE_012_page_bring_to_front_should_work(browser: Browser) -> None:

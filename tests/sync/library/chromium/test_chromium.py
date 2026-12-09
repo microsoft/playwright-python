@@ -936,6 +936,20 @@ def test_CR_025_should_emit_console_messages_from_service_worker(
     }
 
 
+def test_CR_048_should_emit_console_messages_from_service_worker_with_a_page_listener_only(
+    page: Page, context: BrowserContext, server: Server
+) -> None:
+    with context.expect_event("serviceworker") as worker_info:
+        page.goto(server.PREFIX + "/serviceworkers/empty/sw.html")
+    worker = worker_info.value
+
+    with page.expect_console_message() as message_info:
+        worker.evaluate("() => console.log('hello from service worker')")
+    message = message_info.value
+    assert message.text == "hello from service worker"
+    assert message.worker == worker
+
+
 def test_CR_026_should_capture_console_log_from_service_worker_start(
     context: BrowserContext, page: Page, server: Server
 ) -> None:

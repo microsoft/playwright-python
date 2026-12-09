@@ -963,16 +963,8 @@ async def prepare_browser_context_params(options: Dict[str, Any]) -> Dict[str, A
         "testIdAttributeName": options.get("testIdAttributeName"),
         "proxy": options.get("proxy"),
         # Python: `viewport: null` is no_viewport=True.
-        "viewport": (
-            None
-            if options.get("no_viewport") or options.get("viewport") == "maximized"
-            else options.get("viewport")
-        ),
-        "viewportMode": (
-            "none"
-            if options.get("no_viewport")
-            else "maximized" if options.get("viewport") == "maximized" else "fixed"
-        ),
+        "viewport": (None if options.get("no_viewport") else options.get("viewport")),
+        "noDefaultViewport": bool(options.get("no_viewport")),
         "extraHTTPHeaders": (
             headers_object_to_array(options["extra_http_headers"])
             if options.get("extra_http_headers") is not None

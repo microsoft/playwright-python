@@ -254,41 +254,6 @@ async def test_BC_010_should_not_allow_is_mobile_with_null_viewport(
     )
 
 
-async def test_BC_085_should_not_allow_device_scale_factor_with_maximized_viewport(
-    browser: Browser,
-) -> None:
-    with pytest.raises(Error) as exc_info:
-        await browser.new_context(viewport="maximized", device_scale_factor=1)
-    assert (
-        '"deviceScaleFactor" option is not supported with "maximized" viewport'
-        in exc_info.value.message
-    )
-
-
-async def test_BC_086_should_not_allow_is_mobile_with_maximized_viewport(
-    browser: Browser,
-) -> None:
-    with pytest.raises(Error) as exc_info:
-        await browser.new_context(viewport="maximized", is_mobile=True)
-    assert (
-        '"isMobile" option is not supported with "maximized" viewport'
-        in exc_info.value.message
-    )
-
-
-async def test_BC_087_should_not_allow_maximized_viewport_in_headless_mode(
-    browser: Browser, headless: bool
-) -> None:
-    if not headless:
-        pytest.skip("requires a headless browser")
-    with pytest.raises(Error) as exc_info:
-        await browser.new_context(viewport="maximized")
-    assert (
-        '"maximized" viewport is not supported in headless mode'
-        in exc_info.value.message
-    )
-
-
 async def test_BC_011_close_should_work_for_empty_context(browser: Browser) -> None:
     context = await browser.new_context()
     await context.close()

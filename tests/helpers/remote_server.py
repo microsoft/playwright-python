@@ -173,6 +173,7 @@ class RunServer:
         env: Optional[Dict[str, Optional[str]]] = None,
         artifacts_dir: Optional[Union[str, Path]] = None,
         unsafe: bool = False,
+        allowed_hosts: Optional[List[str]] = None,
     ) -> None:
         node, cli = compute_driver_executable()
         command = [node, cli, "run-server"]
@@ -182,6 +183,8 @@ class RunServer:
             command.append(f"--artifacts-dir={artifacts_dir}")
         if unsafe:
             command.append("--unsafe")
+        if allowed_hosts is not None:
+            command.append(f"--allowed-hosts={','.join(allowed_hosts)}")
         self._process = ChildProcess(command, env=env)
         prefix = "Listening on "
         self._process.wait_for_output(prefix)

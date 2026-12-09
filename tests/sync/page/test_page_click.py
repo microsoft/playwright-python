@@ -465,6 +465,24 @@ def test_CL_030_should_click_a_rotated_button(page: Page, server: Server) -> Non
     page.click("button")
     assert page.evaluate("result") == "Clicked"
 
+    page.set_content(
+        """
+    <button onclick="window['clicked'] = event.isTrusted">Click target</button>
+    <style>
+      button {
+        position: fixed;
+        left: -280px;
+        top: 80px;
+        width: 360px;
+        height: 80px;
+        transform: rotate(45deg);
+      }
+    </style>
+  """
+    )
+    page.locator("button").click()
+    assert page.evaluate("() => window['clicked']") is True
+
 
 def test_CL_031_should_fire_contextmenu_event_on_right_click(
     page: Page, server: Server
