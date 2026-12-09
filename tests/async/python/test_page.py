@@ -169,3 +169,31 @@ async def test_page_should_ignore_deprecated_is_hidden_and_visible_timeout(
     await page.set_content("<div>foo</div>")
     assert await page.is_hidden("div", timeout=10) is False
     assert await page.is_visible("div", timeout=10) is True
+
+
+async def test_page_title_should_not_create_reference_cycle(page: Page) -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3407
+    import gc
+    import weakref
+
+    class _Payload:
+        pass
+
+    async def _call_title() -> weakref.ref:
+        payload = _Payload()
+        await page.title()
+        return weakref.ref(payload)
+
+    gc_was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
+    try:
+        ref = await _call_title()
+        freed = ref() is None
+        collected = gc.collect()
+    finally:
+        if gc_was_enabled:
+            gc.enable()
+    assert freed, (
+        f"page.title() left a reference cycle: {collected} objects only freed by cyclic GC"
+    )

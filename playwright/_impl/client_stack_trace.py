@@ -20,6 +20,7 @@ from typing import List, Optional, TypedDict
 import playwright
 import playwright._impl._impl_to_api_mapping
 from playwright._impl.utils.stack_trace import (
+    RawStack,
     StackFrame,
     capture_raw_stack,
     core_dir,
@@ -43,7 +44,14 @@ _GENERATED_API_FILES = {
 
 
 def capture_library_stack_trace() -> LibraryStackTrace:
-    stack = capture_raw_stack()
+    # Python: pass the raw stack directly to the helper so no local of this
+    # function holds the list of frames. If we bound it to a local, that local
+    # would create a reference cycle: frame -> local list -> frames -> f_back -> frame.
+    # See https://github.com/microsoft/playwright-python/issues/3407.
+    return _build_library_stack_trace(capture_raw_stack())
+
+
+def _build_library_stack_trace(stack: RawStack) -> LibraryStackTrace:
     playwright_core_dir = core_dir() or ""
 
     # Python: the parsed frames are the frame objects with a file; the function
