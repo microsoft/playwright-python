@@ -348,6 +348,7 @@ class ChannelOwner(EventEmitter):
         awaitable = zone.run(lambda: func(api_zone))
 
         async def finish() -> R:
+            nonlocal awaitable
             try:
                 result = await zone.run_async(lambda: awaitable)
                 if not (options and options.internal):
@@ -384,7 +385,18 @@ class ChannelOwner(EventEmitter):
                     api_zone.error = e
                     log_api_call(logger, f"<= {api_zone.api_name} failed")
                     self._instrumentation.on_api_call_end(api_zone)
+                    # Python: the zone does not keep the error after the call. The
+                    # error holds its traceback, the traceback holds the frame of
+                    # this coroutine, and the frame holds api_zone: a reference
+                    # cycle that keeps the frames of the user code, with their
+                    # locals, until the cyclic garbage collector runs.
+                    api_zone.error = None
                 raise e from None
+            finally:
+                # Python: for the same reason, drop the awaitable. When it failed,
+                # it holds the error, and the traceback of the error holds this
+                # frame, which holds the awaitable.
+                del awaitable
 
         return finish()
 

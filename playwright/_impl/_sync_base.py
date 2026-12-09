@@ -120,8 +120,18 @@ class SyncBase(ImplWrapper):
         # reads from the task (capture_raw_stack() in utils/stack_trace.py).
         setattr(task, "__pw_caller_frame__", sys._getframe(1))
 
-        wait_for_future(self._loop, self._dispatcher_fiber, task)
-        return task.result()
+        try:
+            wait_for_future(self._loop, self._dispatcher_fiber, task)
+            return task.result()
+        finally:
+            # The dispatcher fiber keeps the task of the last call until it runs
+            # again, in the next call. Without this, the task keeps the frames of
+            # the user code that made the call, with their locals, for that time.
+            delattr(task, "__pw_caller_frame__")
+            # A failed task holds its error, and the traceback of the error holds
+            # this frame. With the task or its awaitable in a local, that is a
+            # reference cycle, which keeps the frames of the user code as well.
+            del task, coro, awaitable
 
     def _wrap_handler(self, handler: Union[Callable[..., Any], Any]) -> Any:
         if callable(handler):
