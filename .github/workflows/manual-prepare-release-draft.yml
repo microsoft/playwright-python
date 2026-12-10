@@ -1,0 +1,123 @@
+# Prepares the draft of the first release of a release branch of Playwright Python: v1.xx.0 on
+# release-1.xx. Run it on the release branch: in "Run workflow", select the branch, for example
+# release-1.66, under "Use workflow from". A branch that does not have this file yet goes into the
+# `branch` input of a run from main.
+#
+# The job reads the release notes of v1.xx.0 of microsoft/playwright, from a draft or a published
+# release, and starts the Playwright bot with them. The bot starts from the branch and follows the
+# playwright-release-draft skill of main. It translates the notes to Python, keeps only the
+# features that the Python package of the branch has, and saves the result as a draft release, in
+# place of the draft of an earlier run. A maintainer reviews the draft and publishes it.
+#
+# For v1.xx.1 and later, start "Agent: patch release".
+name: "Manual: prepare release draft"
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Release branch: release-1.xx. Empty for the branch under 'Use workflow from'"
+        default: ""
+
+permissions: {}
+
+jobs:
+  start:
+    name: Hand the task to the bot
+    if: github.repository == 'microsoft/playwright-python'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BRANCH: ${{ inputs.branch || github.ref_name }}
+    steps:
+    - name: Check the branch and the version
+      id: version
+      run: |
+        if [[ ! "$BRANCH" =~ ^release-([0-9]+\.[0-9]+)$ ]]; then
+          echo "::error::'$BRANCH' is not a release branch. Select a branch like release-1.66 under 'Use workflow from', or give it as the branch input."
+          exit 1
+        fi
+        tag="v${BASH_REMATCH[1]}.0"
+        remote="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+        if ! git ls-remote --exit-code --heads "$remote" "refs/heads/$BRANCH" > /dev/null; then
+          echo "::error::$GITHUB_REPOSITORY has no branch $BRANCH."
+          exit 1
+        fi
+        # The bot cannot save a draft for a tag that exists. This check gives the error here, in
+        # the run that a maintainer started.
+        if git ls-remote --exit-code --tags "$remote" "refs/tags/$tag" > /dev/null; then
+          echo "::error::$tag is released. For the next release of $BRANCH, start 'Agent: patch release'."
+          exit 1
+        fi
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+    # GitHub lists a draft release only for a token that can push to the repo. So this token has
+    # Contents: write on microsoft/playwright. Only the next step uses it, and that step only reads.
+    - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      id: upstream-token
+      with:
+        client-id: ${{ vars.PLAYWRIGHT_APP_CLIENT_ID }}
+        private-key: ${{ secrets.PLAYWRIGHT_PRIVATE_KEY }}
+        owner: microsoft
+        repositories: playwright
+        permission-contents: write
+    - name: Read the release notes of microsoft/playwright
+      id: upstream
+      env:
+        GH_TOKEN: ${{ steps.upstream-token.outputs.token }}
+        TAG: ${{ steps.version.outputs.tag }}
+      run: |
+        # A new release is at the start of the list. "Get a release by tag name" finds no draft.
+        gh api "repos/microsoft/playwright/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+        jq --arg tag "$TAG" '[.[] | select(.tag_name == $tag)] | first // empty' \
+          "$RUNNER_TEMP/releases.json" > "$RUNNER_TEMP/release.json"
+        if [[ ! -s "$RUNNER_TEMP/release.json" ]]; then
+          echo "::error::microsoft/playwright has no release $TAG, draft or published. The minor run of its publish_manual.yml saves the draft."
+          exit 1
+        fi
+        # Notes that a person edited on GitHub have CRLF line ends.
+        jq -r '.body // "" | gsub("\r"; "")' "$RUNNER_TEMP/release.json" > "$RUNNER_TEMP/upstream-notes.md"
+        if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/upstream-notes.md"; then
+          echo "::error::The release $TAG of microsoft/playwright has no notes."
+          exit 1
+        fi
+        echo "state=$(jq -r 'if .draft then "a draft" else "published" end' "$RUNNER_TEMP/release.json")" >> "$GITHUB_OUTPUT"
+    - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      id: app-token
+      with:
+        client-id: ${{ vars.PLAYWRIGHT_APP_CLIENT_ID }}
+        private-key: ${{ secrets.PLAYWRIGHT_PRIVATE_KEY }}
+        owner: microsoft
+        repositories: devops.playwright.dev
+        permission-actions: write
+    - name: Start the bot
+      env:
+        GH_TOKEN: ${{ steps.app-token.outputs.token }}
+        TAG: ${{ steps.version.outputs.tag }}
+        STATE: ${{ steps.upstream.outputs.state }}
+        # The bot cannot read a draft release of microsoft/playwright, so the task carries the
+        # notes: the script below adds them. The bot reads the skill from main, so a release
+        # branch needs only this file. YAML folds these lines into one line.
+        TASK: >-
+          Prepare the draft of the release ${{ steps.version.outputs.tag }} of Playwright Python
+          on the ${{ inputs.branch || github.ref_name }} branch, as the playwright-release-draft
+          skill says.
+          Your checkout is the ${{ inputs.branch || github.ref_name }} branch, not main.
+          Read the skill from main:
+          git show origin/main:.claude/skills/playwright-release-draft/SKILL.md.
+          The remote of the skill is origin.
+          The source is the release notes of ${{ steps.version.outputs.tag }} of
+          microsoft/playwright. That release is ${{ steps.upstream.outputs.state }} there.
+          Do not look for it on GitHub: its notes are at the end of this task, after the line
+          "Upstream release notes:".
+          Translate them to Python, and keep only the features that the Python package of the
+          branch has.
+          Open no pull request.
+          End with one release call: tag is ${{ steps.version.outputs.tag }}, target is
+          ${{ inputs.branch || github.ref_name }}, and the text is the release notes and nothing
+          else.
+          When the branch is not ready for the release, make no call, and say so in the summary.
+      run: |
+        task="$(printf '%s\n\nUpstream release notes:\n\n%s' "$TASK" "$(cat "$RUNNER_TEMP/upstream-notes.md")")"
+        gh workflow run task.yml --repo microsoft/devops.playwright.dev --ref main \
+          -f repo="$GITHUB_REPOSITORY" -f branch="$BRANCH" -f task="$task"
+        echo "Started the release draft $TAG on $BRANCH, from the notes of $TAG of microsoft/playwright, which is $STATE there. The bot saves the release notes as a draft release." >> "$GITHUB_STEP_SUMMARY"

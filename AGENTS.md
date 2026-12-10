@@ -156,8 +156,17 @@ The `playwright-release` skill prepares `v1.xx.0`: the full release notes, the r
 and the release branch. The `playwright-patch-release` skill prepares `v1.xx.1` and later
 from `release-1.xx`: the notes are the list of the fixes in `microsoft/playwright` between
 the driver of the previous release of the branch and the driver of its tip. On CI, `.github/workflows/agent-patch-release.yml` runs it: start the workflow by
-hand, with the release branch as its `branch` input. Both end with a draft GitHub release.
-A new run replaces the draft. Only a maintainer publishes it.
+hand, with the release branch as its `branch` input.
+
+The `playwright-release-draft` skill writes only the draft of `v1.xx.0`, on a release
+branch that exists: the release notes of `v1.xx.0` of `microsoft/playwright` in Python,
+with only the features that the package of the branch has. On CI,
+`.github/workflows/manual-prepare-release-draft.yml` runs it: start the workflow by hand
+on the release branch ("Use workflow from"), or on `main` with the release branch as its
+`branch` input.
+
+All three end with a draft GitHub release. A new run replaces the draft. Only a
+maintainer publishes it.
 
 ## Commits and PRs
 
