@@ -211,6 +211,29 @@ async def test_RO_153_should_work_with_glob() -> None:
         None, "http://example.com/foo%20bar", "http://example.com/foo bar"
     )
     assert url_matches(None, "http://xn--mnchen-3ya.de/", "http://münchen.de/")
+    # https://github.com/microsoft/playwright/issues/44650
+    assert url_matches(
+        None, "http://example.com/caf%C3%A9-noir", "http://example.com/caf\u00e9-*"
+    )
+    assert url_matches(
+        None,
+        "http://example.com/search?q=caf%C3%A9",
+        "http://example.com/search?q=caf\u00e9",
+    )
+    assert url_matches(
+        None, "http://example.com/search?q=red%20shoes", "**/search?q=red shoes"
+    )
+    assert url_matches(
+        None,
+        "http://example.com/%D0%BA%D0%BD%D0%B8%D0%B3%D0%B8/1",
+        "**/\u043a\u043d\u0438\u0433\u0438/*",
+    )
+    assert url_matches(None, "http://example.com/%F0%9F%98%80/1", "**/\U0001f600/*")
+    assert url_matches(None, "http://example.com/caf%C3%A9", "**/{caf\u00e9,tea}")
+    assert not url_matches(
+        None, "http://example.com/search?q=cafe", "**/search?q=caf\u00e9"
+    )
+    assert url_matches(None, "data:text/html,hello world", "**hello world")
 
     assert url_matches(None, "https://localhost:3000/?a=b", "**/?a=b")
     assert url_matches(None, "https://localhost:3000/?a=b", "**?a=b")

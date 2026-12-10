@@ -21,6 +21,7 @@ implementation of the API can use it.
 import json
 import re
 from typing import TYPE_CHECKING, Callable, Dict, Optional, Pattern, Tuple, Union
+from urllib.parse import quote
 
 from playwright._impl.errors import Error
 from playwright._impl.isomorphic.string_utils import escape_regex_flags
@@ -34,17 +35,29 @@ URLMatch = Union[str, Pattern[str], Callable[[str], bool]]
 #  https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide/Regular_expressions#escaping
 escaped_chars = {"$", "^", "+", ".", "*", "(", ")", "|", "\\", "?", "{", "}", "[", "]"}
 
+# URLs hold these characters percent-encoded, except in opaque paths such as data:.
+encoded_chars = re.compile(r'[ "<>\u0080-\U0010ffff]')
+
+
+def literal_to_regex_pattern(char: str) -> str:
+    if char in escaped_chars:
+        return "\\" + char
+    # Python: a lone surrogate is not well-formed Unicode, as in String.isWellFormed().
+    if encoded_chars.search(char) and not 0xD800 <= ord(char) <= 0xDFFF:
+        return f"(?:{char}|{quote(char, safe='')})"
+    return char
+
 
 def glob_to_regex_pattern(glob: str) -> str:
     tokens = ["^"]
     in_group = False
 
+    # Python: strings already index Unicode code points, as [...glob] does in JS.
     i = 0
     while i < len(glob):
         c = glob[i]
         if c == "\\" and i + 1 < len(glob):
-            char = glob[i + 1]
-            tokens.append("\\" + char if char in escaped_chars else char)
+            tokens.append(literal_to_regex_pattern(glob[i + 1]))
             i += 1
         elif c == "*":
             char_before = glob[i - 1] if i > 0 else None
@@ -86,7 +99,7 @@ def glob_to_regex_pattern(glob: str) -> str:
                 else:
                     tokens.append("\\" + c)
             else:
-                tokens.append("\\" + c if c in escaped_chars else c)
+                tokens.append(literal_to_regex_pattern(c))
         i += 1
 
     if in_group:
