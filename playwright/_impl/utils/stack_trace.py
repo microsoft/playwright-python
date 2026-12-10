@@ -50,7 +50,11 @@ _EVENT_LOOP_CALLBACK_CODE = asyncio.events.Handle._run.__code__
 
 def capture_raw_stack() -> RawStack:
     stack: RawStack = []
-    frame: Optional[FrameType] = sys._getframe(1)
+    # Python: the stack starts at the caller of the caller. The caller keeps the
+    # stack in a local. With the frame of that local in the stack, the frame and the
+    # list refer to each other, and they keep every frame of the user code, with its
+    # locals, until the cyclic garbage collector runs. A JS stack is text.
+    frame: Optional[FrameType] = sys._getframe(2)
     while frame and len(stack) < 50:
         if frame.f_code is _EVENT_LOOP_CALLBACK_CODE:
             # Python: under the sync API the call runs in a task of the dispatcher

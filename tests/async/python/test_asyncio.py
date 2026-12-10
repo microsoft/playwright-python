@@ -18,12 +18,14 @@ import gc
 import subprocess
 import sys
 import textwrap
+import weakref
 from pathlib import Path
 from typing import Dict
 
 import pytest
 
-from playwright.async_api import Page, async_playwright
+from playwright._impl.event_emitter import EventEmitter
+from playwright.async_api import Error, Page, async_playwright
 from tests.server import Server
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
 
@@ -145,3 +147,51 @@ def test_stop_does_not_deadlock_with_asyncio_atexit(tmp_path: Path) -> None:
     )
     assert result.returncode == 0, result.stderr
     assert "STOPPED" in result.stdout
+
+
+class _Payload:
+    pass
+
+
+async def _calls_that_pass(page: Page) -> "weakref.ReferenceType[_Payload]":
+    payload = _Payload()
+    await page.set_content("<button onclick='window.clicked = true'>Click</button>")
+    await page.click("button")
+    assert await page.evaluate("window.clicked")
+    return weakref.ref(payload)
+
+
+async def _call_that_fails(page: Page) -> "weakref.ReferenceType[_Payload]":
+    payload = _Payload()
+    failed = False
+    try:
+        await page.evaluate("() => { throw new Error('failed') }")
+    except Error:
+        failed = True
+    assert failed
+    return weakref.ref(payload)
+
+
+async def test_should_free_objects_without_the_cyclic_garbage_collector(
+    page: Page,
+) -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3407
+    # and https://github.com/microsoft/playwright-python/issues/3408.
+    gc.disable()
+    try:
+        # The locals of the code that made the calls are free when it returns.
+        assert (await _calls_that_pass(page))() is None
+        ref = await _call_that_fails(page)
+        # The future of a failed call has the error, and the traceback of the error
+        # has the frames of the callers. The event loop holds this future until the
+        # task gives the control back.
+        await asyncio.sleep(0)
+        assert ref() is None
+
+        # An event emitter does not refer to itself.
+        emitter = EventEmitter()
+        emitter_ref = weakref.ref(emitter)
+        del emitter
+        assert emitter_ref() is None
+    finally:
+        gc.enable()

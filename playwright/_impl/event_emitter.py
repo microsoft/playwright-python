@@ -48,8 +48,9 @@ class EventEmitter:
         # Python: a list takes no attributes, so the `warned` flag of each listener
         # array is kept here, by event type.
         self._warned: Set[EventType] = set()
-        setattr(self, "on", self.add_listener)
-        setattr(self, "off", self.remove_listener)
+        # Python: no `this.on = this.addListener` and `this.off = this.removeListener`.
+        # A bound method refers to its object, so each emitter would refer to itself:
+        # a reference cycle. on() and off() are the methods below.
 
     def set_max_listeners(self, n: float) -> "EventEmitter":
         # Python: ValueError stands for RangeError.
