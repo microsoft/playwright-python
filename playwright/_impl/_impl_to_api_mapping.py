@@ -17,11 +17,10 @@ from types import BuiltinMethodType, MethodWrapperType
 from typing import Any, Callable, Dict, Hashable, List, Optional, Sequence, Union
 from weakref import WeakValueDictionary
 
+from playwright._impl._back_links import api_instance_for
 from playwright._impl._errors import Error
 from playwright._impl._map import Map
 from playwright._impl._signature import signature
-
-API_ATTR = "_pw_api_instance_"
 
 
 class ImplWrapper:
@@ -70,11 +69,7 @@ class ImplToApiMapping:
         # An impl object can name the impl class whose API wraps it (_api_impl_class).
         api_class = self._mapping.get(getattr(obj, "_api_impl_class", type(obj)))
         if api_class:
-            api_instance = getattr(obj, API_ATTR, None)
-            if not api_instance:
-                api_instance = api_class(obj)
-                setattr(obj, API_ATTR, api_instance)
-            return api_instance
+            return api_instance_for(obj, api_class)
         else:
             return obj
 

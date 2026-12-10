@@ -167,6 +167,9 @@ class SerializedFallbackOverrides:
 
 class Request(ChannelOwner):
     _channel: "RequestChannel"
+    # Python: the next request of a redirect and the response are created after
+    # this request; see _back_links in channel_owner.py.
+    _back_links = ("_redirected_to", "_response")
 
     @staticmethod
     def from_(request: "RequestChannel") -> "Request":

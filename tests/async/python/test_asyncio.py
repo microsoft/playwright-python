@@ -20,12 +20,12 @@ import sys
 import textwrap
 import weakref
 from pathlib import Path
-from typing import Dict
+from typing import Any, Dict, List, Tuple
 
 import pytest
 
 from playwright._impl.event_emitter import EventEmitter
-from playwright.async_api import Error, Page, async_playwright
+from playwright.async_api import Error, Page, Request, Route, async_playwright
 from tests.server import Server
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
 
@@ -172,11 +172,68 @@ async def _call_that_fails(page: Page) -> "weakref.ReferenceType[_Payload]":
     return weakref.ref(payload)
 
 
+async def _close_a_page_with_objects(
+    page: Page, server: Server
+) -> "Tuple[Request, List[weakref.ReferenceType[Any]]]":
+    # Returns the first request of a page that is closed now, and weak references
+    # to the implementation objects of the page: requests, responses, routes, handles.
+    refs: "List[weakref.ReferenceType[Any]]" = []
+    requests: List[Request] = []
+
+    def track(api_object: Any) -> None:
+        refs.append(weakref.ref(api_object._impl_obj))
+
+    def on_request(request: Request) -> None:
+        track(request)
+        requests.append(request)
+
+    async def handle(route: Route) -> None:
+        track(route)
+        await route.continue_()
+
+    server.set_redirect("/redirect.html", "/empty.html")
+    closing_page = await page.context.new_page()
+    closing_page.on("request", on_request)
+    closing_page.on("response", track)
+    await closing_page.route("**/*", handle)
+    await closing_page.goto(server.PREFIX + "/redirect.html")
+    track(await closing_page.evaluate_handle("document.body"))
+    track(await closing_page.evaluate_handle("({})"))
+    await closing_page.close()
+    first_request = requests[0]
+    # The closed page has the listener, and the listener has this list.
+    requests.clear()
+    return first_request, refs
+
+
+def _not_free(refs: "List[weakref.ReferenceType[Any]]") -> List[str]:
+    # The objects that are not free, each with the fields that refer to it.
+    result = []
+    for target in [ref() for ref in refs]:
+        if target is None:
+            continue
+        holders: List[str] = []
+        for referrer in gc.get_referrers(target):
+            fields = (
+                referrer
+                if isinstance(referrer, dict)
+                else getattr(referrer, "__dict__", {})
+            )
+            holders += [
+                f"{type(referrer).__name__}.{name}"
+                for name, value in fields.items()
+                if value is target
+            ] or [type(referrer).__name__]
+        result.append(f"{target!r} <- {sorted(holders)}")
+    return result
+
+
 async def test_should_free_objects_without_the_cyclic_garbage_collector(
-    page: Page,
+    page: Page, server: Server
 ) -> None:
-    # Regression test for https://github.com/microsoft/playwright-python/issues/3407
-    # and https://github.com/microsoft/playwright-python/issues/3408.
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3407,
+    # https://github.com/microsoft/playwright-python/issues/3408 and
+    # https://github.com/microsoft/playwright-python/issues/3414.
     gc.disable()
     try:
         # The locals of the code that made the calls are free when it returns.
@@ -193,5 +250,16 @@ async def test_should_free_objects_without_the_cyclic_garbage_collector(
         emitter_ref = weakref.ref(emitter)
         del emitter
         assert emitter_ref() is None
+
+        # A request of a closed page gives its redirect and its response while the
+        # user code holds it. After that, all the objects of the page are free.
+        request, refs = await _close_a_page_with_objects(page, server)
+        redirect = request.redirected_to
+        response = request.existing_response
+        assert redirect and redirect.url == server.EMPTY_PAGE
+        assert redirect.redirected_from == request
+        assert response and response.status == 302
+        del request, redirect, response
+        assert _not_free(refs) == []
     finally:
         gc.enable()

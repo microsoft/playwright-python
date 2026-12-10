@@ -37,6 +37,7 @@ from typing import (
     cast,
 )
 
+from playwright._impl._back_links import dispose_links, install_links
 from playwright._impl.client_stack_trace import capture_library_stack_trace
 from playwright._impl.errors import Error, patch_error_message
 from playwright._impl.event_emitter import EventEmitter
@@ -184,6 +185,17 @@ class Channel(EventEmitter):
 
 class ChannelOwner(EventEmitter):
     _connection: "Connection"
+    # Python: _dispose() makes these fields weak links, so that reference counting
+    # frees a disposed object; see _back_links.py. _channel_fields are the fields
+    # that hold the channel of the object. _back_links are the fields that refer to
+    # an object created after this one. A class names its own fields; the names of
+    # its bases apply too.
+    _channel_fields: Tuple[str, ...] = ("_channel",)
+    _back_links: Tuple[str, ...] = ()
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        install_links(cls)
 
     def __init__(
         self,
@@ -296,6 +308,9 @@ class ChannelOwner(EventEmitter):
             object._dispose(reason)
         self._objects.clear()
 
+        # Python: the links that keep this object in a reference cycle become weak.
+        dispose_links(self)
+
     def _debug_scope_state(self) -> Any:
         return {
             "_guid": self._guid,
@@ -403,6 +418,10 @@ class ChannelOwner(EventEmitter):
     def __repr__(self) -> str:
         # Python: toJSON() keeps printers off the object graph; repr() does the same.
         return f"<{type(self).__name__} type={self._type} guid={self._guid}>"
+
+
+# Python: __init_subclass__() does this for the subclasses.
+install_links(ChannelOwner)
 
 
 async def _mapped(awaitable: Awaitable[Any], mapper: Callable[[Any], Any]) -> Any:

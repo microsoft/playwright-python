@@ -536,3 +536,37 @@ The sync API is not a port. It runs on greenlets, in
   (`wait_for_response()`): an `async def` wrapper would call the predicate in a task.
 - Test with `_dispatcher_fiber`, not with a flag: `if route._dispatcher_fiber:`.
 - The async API is the port; the sync branch is always the `# Python:` marked one.
+
+## 14. Reference cycles
+
+Python frees an object when its reference count is zero. An object in a reference cycle
+waits for the cyclic garbage collector, and an old object can wait for a long time. In
+JavaScript a cycle costs nothing, so the upstream objects refer to each other freely.
+
+The port keeps those lines. `ChannelOwner._dispose()` makes the links of a cycle weak
+(`_back_links.py`), so that a disposed object is free when the user code drops it. Two
+declarations in a class name the fields:
+
+- `_back_links`: each field that refers to an object **created after** the object that
+  has the field. Such a field never comes from the initializer: a later object sets it,
+  as in `self._request._response = self`. The field holds one `ChannelOwner` or `None`.
+- `_channel_fields`: a field that holds the channel of its own object under a second
+  name (`ElementHandle._element_channel`).
+
+```python
+class Request(ChannelOwner):
+    _channel: "RequestChannel"
+    # Python: the next request of a redirect and the response are created after
+    # this request; see _back_links in channel_owner.py.
+    _back_links = ("_redirected_to", "_response")
+```
+
+At a roll, when a new field of a request, a response, a route or a handle refers to a
+later object, add its name. Do not change the lines that read and write the field.
+`test_should_free_objects_without_the_cyclic_garbage_collector` in
+`tests/async/python/test_asyncio.py` fails when one of these objects is not free after
+its page closes, and it names the field.
+
+Not covered yet: `Page`, `Frame`, `BrowserContext`, `Browser`, `BrowserType` and
+`Playwright` refer to their later objects with collections and helpers, and a closed
+page is still in a cycle. Do not add `_back_links` to these classes.
