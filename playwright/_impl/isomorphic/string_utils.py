@@ -149,41 +149,9 @@ def js_string(value: Any) -> str:
             return "NaN"
         if math.isinf(value):
             return "Infinity" if value > 0 else "-Infinity"
-        return _js_number_to_string(value)
+        if value.is_integer() and abs(value) < 1e21:
+            return str(int(value))
     return str(value)
-
-
-def _js_number_to_string(value: float) -> str:
-    # Python only: Number::toString() of ECMAScript for a finite float. repr() gives
-    # the same shortest digits as JavaScript, but it uses exponents at other places:
-    # 0.00005 is "5e-05" in Python and "0.00005" in JavaScript.
-    if value == 0:
-        return "0"
-    sign = "-" if value < 0 else ""
-    mantissa, _, exponent = repr(float(abs(value))).partition("e")
-    integer_part, _, fraction = mantissa.partition(".")
-    if integer_part == "0":
-        # 0.000123: the decimal point is before the leading zeros of the fraction.
-        point = len(fraction.lstrip("0")) - len(fraction)
-    else:
-        point = len(integer_part) + (int(exponent) if exponent else 0)
-    digits = (integer_part + fraction).lstrip("0").rstrip("0")
-    k = len(digits)
-    if k <= point <= 21:
-        result = digits + "0" * (point - k)
-    elif 0 < point <= 21:
-        result = digits[:point] + "." + digits[point:]
-    elif -6 < point <= 0:
-        result = "0." + "0" * -point + digits
-    else:
-        e = point - 1
-        result = (
-            digits[0]
-            + ("." + digits[1:] if k > 1 else "")
-            + ("e+" if e >= 0 else "e-")
-            + str(abs(e))
-        )
-    return sign + result
 
 
 # toSnakeCase() in packages/isomorphic/stringUtils.ts.
