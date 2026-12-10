@@ -27,6 +27,11 @@ flags to `re.compile`, for example `re.compile("submit", re.IGNORECASE)`.
 The supported flags are
 `re.IGNORECASE`, `re.MULTILINE`, and `re.DOTALL`.
 
+Some syntax works in both engines but matches different text. For example,
+`\d` matches Unicode decimal digits in a Python string pattern but only
+`0` through `9` when Playwright evaluates it in JavaScript. Use `[0-9]`
+when you want the same ASCII digit match in both engines.
+
 ## Example
 
 ```py
