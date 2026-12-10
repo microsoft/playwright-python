@@ -45,7 +45,16 @@ async def test_should_support_query_params(
     context: BrowserContext, server: Server, method: str
 ) -> None:
     # Regression test for https://github.com/microsoft/playwright-python/issues/3411.
-    expected_params = {"p1": "v1", "парам2": "знач2", "p3": 0.00005}
+    expected_params = {
+        "p1": "v1",
+        "парам2": "знач2",
+        "p3": 0.00005,
+        "p4": 1e-7,
+        "p5": -1.5e-7,
+        "p6": 1e21,
+        "p7": 123.456,
+        "p8": float(2**60),
+    }
     [server_req, _] = await asyncio.gather(
         server.wait_for_request("/empty.html"),
         getattr(context.request, method)(
@@ -57,7 +66,13 @@ async def test_should_support_query_params(
         "v1",
     ]
     assert server_req.args["парам2".encode()][0].decode() == "знач2"
+    # The text that String() gives in JavaScript.
     assert server_req.args[b"p3"][0].decode() == "0.00005"
+    assert server_req.args[b"p4"][0].decode() == "1e-7"
+    assert server_req.args[b"p5"][0].decode() == "-1.5e-7"
+    assert server_req.args[b"p6"][0].decode() == "1e+21"
+    assert server_req.args[b"p7"][0].decode() == "123.456"
+    assert server_req.args[b"p8"][0].decode() == "1152921504606847000"
 
 
 async def test_should_send_empty_form(context: BrowserContext, server: Server) -> None:

@@ -160,7 +160,7 @@ def _js_number_to_string(value: float) -> str:
     if value == 0:
         return "0"
     sign = "-" if value < 0 else ""
-    mantissa, _, exponent = repr(abs(value)).partition("e")
+    mantissa, _, exponent = repr(float(abs(value))).partition("e")
     integer_part, _, fraction = mantissa.partition(".")
     if integer_part == "0":
         # 0.000123: the decimal point is before the leading zeros of the fraction.
