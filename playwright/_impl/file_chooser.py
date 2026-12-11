@@ -23,12 +23,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Sequence, Union
 
 from playwright._impl._api_structures import FilePayload
+from playwright._impl._back_links import back_links
 
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.element_handle import ElementHandle
     from playwright._impl.page import Page
 
 
+# Python: the file chooser is of its page; see back_links() in _back_links.py.
+@back_links("_page")
 class FileChooser:
     def __init__(
         self, page: "Page", element_handle: "ElementHandle", is_multiple: bool

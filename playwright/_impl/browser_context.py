@@ -108,16 +108,9 @@ RecorderEventSink = Any
 
 class BrowserContext(ChannelOwner):
     _channel: "BrowserContextChannel"
-    # Python: the pages and the service workers are created after their context,
-    # and the context creates its clock and its credentials; see _back_links in
+    # Python: the browser has its contexts; see _back_links in
     # channel_owner.py.
-    _back_links = (
-        "_pages",
-        "_owner_page",
-        "_service_workers",
-        "clock",
-        "credentials",
-    )
+    _back_links = ("_browser",)
 
     @staticmethod
     def from_(context: "BrowserContextChannel") -> "BrowserContext":

@@ -32,6 +32,8 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class Dialog(ChannelOwner):
     _channel: "DialogChannel"
+    # Python: the page has its dialogs; see _back_links in channel_owner.py.
+    _back_links = ("_page",)
 
     @staticmethod
     def from_(dialog: "DialogChannel") -> "Dialog":

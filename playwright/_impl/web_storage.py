@@ -21,12 +21,15 @@ the generated API.
 from typing import TYPE_CHECKING, List, Literal, Optional
 
 from playwright._impl._api_structures import WebStorageItem
+from playwright._impl._back_links import back_links
 from playwright._impl.timeout_settings import NO_TIMEOUT
 
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.page import Page
 
 
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
 class WebStorage:
     def __init__(self, page: "Page", kind: Literal["local", "session"]) -> None:
         self._page = page

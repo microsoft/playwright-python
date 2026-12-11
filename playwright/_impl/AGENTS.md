@@ -551,33 +551,70 @@ that refers to the object.
 
 ### 14.1 Links between objects
 
-`ChannelOwner._dispose()` makes the links of a cycle weak (`_back_links.py`), so that a
-disposed object is free when the user code drops it. `Connection.close()` disposes all
-the objects. Two declarations in a class name the fields:
+The rule is containment, and the server decides it. The dispatchers are a tree. Each
+dispatcher class in `.upstream/packages/playwright-core/src/server/dispatchers/` names
+its parent as the last type argument of `Dispatcher<...>`:
 
-- `_back_links`: each field that refers to an object **created after** the object that
-  has the field. Such a field never comes from the initializer. A later object sets it
-  (`self._request._response = self`), a later object joins it (`context._pages`), or
-  the object creates a helper and gives it `self` (`self.keyboard = Keyboard(self)`).
-  The field holds one object, or a list, a set or a dict with `None` values.
-- `_channel_fields`: a field that holds the channel of its own object under a second
-  name (`ElementHandle._element_channel`).
-
-```python
-class Request(ChannelOwner):
-    _channel: "RequestChannel"
-    # Python: the next request of a redirect and the response are created after
-    # this request; see _back_links in channel_owner.py.
-    _back_links = ("_redirected_to", "_response")
+```ts
+export class FrameDispatcher extends Dispatcher<Frame, channels.FrameChannel, BrowserContextDispatcher | PageDispatcher>
 ```
 
-At a roll, add the name of each new field of this kind. Do not change the lines that
-read and write the field. One pair has the other direction: a frame keeps its page
-(`Frame._page`), and `Page` names `_main_frame` and `_frames`, because the user code
-reaches a page through its frames.
+So a context or a page has the frame. The tree of the objects that Python has:
 
-An object that is not a `ChannelOwner` is never disposed. When it collects later
-objects, use a `WeakSet` (`APIRequest._contexts`) and mark it.
+```
+Root
+├─ Playwright
+├─ LocalUtils ── JsonPipe
+├─ APIRequestContext ── Tracing
+└─ BrowserType ── Browser ── BrowserContext
+                   BrowserContext ── Page, Worker, Tracing, Debugger, APIRequestContext,
+                                     CDPSession, Artifact ── Stream, WritableStream
+                   Page ── Frame ── JSHandle, ElementHandle
+                   Page ── Worker, Dialog, WebSocket, WebSocketRoute, BindingCall
+                   Page ── Request ── Response, Route
+```
+
+- A link from an object to what it has is a **forward link**, and it stays strong:
+  `BrowserContext._pages`, `Page._frames`, `Request._response`.
+- A link from an object to its parent, or to an object above its parent, is a **back
+  link**, and it is weak: `Page._browser_context`, `Frame._page`, `Response._request`.
+- A helper that an object creates for itself is in the tree under that object:
+  `Page.keyboard` is a forward link, and `Keyboard._page` is a back link. The same
+  holds for an object that works for a `ChannelOwner`: `Locator._frame`.
+- Two objects of one parent can refer to each other. The link that comes from the
+  initializer is the forward link, and the other one is the back link:
+  `Request._redirected_from` and `_redirected_to`, `Frame._parent_frame` and
+  `_child_frames`, `Playwright.chromium` and `BrowserType._playwright`.
+
+Name each back link. Do not change the lines that read and write the field.
+
+```python
+class Frame(ChannelOwner):
+    _channel: "FrameChannel"
+    # Python: the page has its frames; see _back_links in channel_owner.py.
+    _back_links = ("_page", "_child_frames")
+
+
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
+class Keyboard:
+```
+
+- In a `ChannelOwner`, `_back_links` names the fields. They are strong while the
+  connection has the object, and `ChannelOwner._dispose()` makes them weak
+  (`_back_links.py`). `Connection.close()` disposes all the objects.
+- In a class that is not a `ChannelOwner`, the `back_links()` decorator names the
+  fields. They are weak from the start, because such an object is never disposed.
+- `_channel_fields` names a field that holds the channel of its own object under a
+  second name (`ElementHandle._element_channel`).
+
+A back link whose target is gone raises `TargetClosedError`. The user code does not see
+that: the API object of an object keeps the objects above it alive, and so does a
+listener of the object that is still running when the object is disposed.
+
+At a roll, when a class gets a field that refers to another object, find the two
+dispatchers in the tree. A field that points up the tree is a back link. Do not name a
+forward link: the object would lose what it has.
 
 ### 14.2 Listeners and functions
 
@@ -603,5 +640,4 @@ keeps must not get a new traceback, and a frame must not keep the error that it 
 
 - A listener, a route handler or a binding of the user code that uses its page. The
   page has the handler, so that is a cycle that the user code makes.
-- A page that has locator handlers when it closes.
 - A route handler that never settles its route.

@@ -20,6 +20,7 @@ The object keeps the event loop, as the generated API reads the loop of each obj
 
 from typing import TYPE_CHECKING, Optional
 
+from playwright._impl._back_links import back_links
 from playwright._impl.errors import Error
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -30,6 +31,8 @@ if TYPE_CHECKING:  # pragma: no cover
     WebErrorLocation = channels.BrowserContextPageErrorEventLocation
 
 
+# Python: the error is of its page; see back_links() in _back_links.py.
+@back_links("_page")
 class WebError:
     def __init__(
         self,

@@ -23,11 +23,15 @@ import pathlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 
+from playwright._impl._back_links import back_links
+
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.artifact import Artifact
     from playwright._impl.page import Page
 
 
+# Python: the download is of its page; see back_links() in _back_links.py.
+@back_links("_page")
 class Download:
     def __init__(
         self, page: "Page", url: str, suggested_filename: str, artifact: "Artifact"

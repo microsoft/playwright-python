@@ -53,6 +53,7 @@ from playwright._impl._api_structures import (
     SecurityDetails,
     SetCookieParam,
 )
+from playwright._impl._back_links import back_links
 from playwright._impl._greenlets import (
     RouteGreenlet,
     WebSocketRouteGreenlet,
@@ -167,9 +168,9 @@ class SerializedFallbackOverrides:
 
 class Request(ChannelOwner):
     _channel: "RequestChannel"
-    # Python: the next request of a redirect and the response are created after
-    # this request; see _back_links in channel_owner.py.
-    _back_links = ("_redirected_to", "_response")
+    # Python: the next request of a redirect refers to this one from its
+    # initializer, so this is the back link; see _back_links in channel_owner.py.
+    _back_links = ("_redirected_to",)
 
     @staticmethod
     def from_(request: "RequestChannel") -> "Request":
@@ -437,6 +438,8 @@ class Route(ChannelOwner):
     _channel: "RouteChannel"
     # Python: set by the BrowserContext or the Page that routes the request.
     _context: "BrowserContext"
+    # Python: the context is above the route; see _back_links in channel_owner.py.
+    _back_links = ("_context",)
 
     @staticmethod
     def from_(route: "RouteChannel") -> "Route":
@@ -693,9 +696,6 @@ class Route(ChannelOwner):
 
 class WebSocketRoute(ChannelOwner):
     _channel: "WebSocketRouteChannel"
-    # Python: the route creates its server side, which refers to the route; see
-    # _back_links in channel_owner.py.
-    _back_links = ("_server",)
 
     @staticmethod
     def from_(route: "WebSocketRouteChannel") -> "WebSocketRoute":
@@ -848,6 +848,8 @@ class WebSocketRoute(ChannelOwner):
             pass
 
 
+# Python: the route has this object; see back_links() in _back_links.py.
+@back_links("_route")
 class _WebSocketRouteServer:
     """Python: the object literal of WebSocketRoute._server.
 
@@ -976,6 +978,8 @@ WebSocketRouteHandlerCallback = Callable[["WebSocketRoute"], Any]
 
 class Response(ChannelOwner):
     _channel: "ResponseChannel"
+    # Python: the request has its response; see _back_links in channel_owner.py.
+    _back_links = ("_request",)
 
     @staticmethod
     def from_(response: "ResponseChannel") -> "Response":
@@ -1104,6 +1108,8 @@ class Response(ChannelOwner):
 
 class WebSocket(ChannelOwner):
     _channel: "WebSocketChannel"
+    # Python: the page has its web sockets; see _back_links in channel_owner.py.
+    _back_links = ("_page",)
 
     @staticmethod
     def from_(web_socket: "WebSocketChannel") -> "WebSocket":

@@ -22,12 +22,15 @@ arguments of the Python API.
 from typing import TYPE_CHECKING, List, Optional
 
 from playwright._impl._api_structures import VirtualCredential
+from playwright._impl._back_links import back_links
 from playwright._impl.timeout_settings import NO_TIMEOUT
 
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.browser_context import BrowserContext
 
 
+# Python: the context has this object; see back_links() in _back_links.py.
+@back_links("_browser_context")
 class Credentials:
     def __init__(self, browser_context: "BrowserContext") -> None:
         self._browser_context = browser_context

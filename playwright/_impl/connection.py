@@ -34,6 +34,7 @@ from typing import (
     cast,
 )
 
+from playwright._impl._back_links import listener_is_suspended
 from playwright._impl._greenlets import EventGreenlet
 from playwright._impl._protocol_check import check_message
 from playwright._impl._protocol_check import is_enabled as is_protocol_check_enabled
@@ -381,7 +382,13 @@ class Connection(EventEmitter):
         # resumes when the sync call completes.
         channel = cast(Any, object._channel)
         for listener in channel.raw_listeners(method):
-            EventGreenlet(channel._call_handler).switch(method, listener, (params,))
+            listener_greenlet = EventGreenlet(channel._call_handler)
+            listener_greenlet.switch(method, listener, (params,))
+            if not listener_greenlet.dead:
+                # The listener waits in a sync call. When the object is disposed
+                # before it returns, it still reads the back links of the object;
+                # see _back_links.py.
+                listener_is_suspended(channel, listener_greenlet)
 
     def close(self, cause: Optional[str] = None) -> None:
         if self._closed_error:

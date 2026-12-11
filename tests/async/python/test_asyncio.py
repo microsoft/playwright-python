@@ -299,24 +299,20 @@ async def test_should_free_objects_without_the_cyclic_garbage_collector(
         del emitter
         assert emitter_ref() is None
 
-        # A request of a closed page gives its redirect, its response, its frame
-        # and its page while the user code holds it. The keyboard of the page is
-        # gone: nothing held it. After that, all the objects of the page are free.
+        # A request of a closed page gives its redirect, its response, its frame,
+        # its page and the context of the page while the user code holds it. After
+        # that, all the objects of the page are free.
         request, refs = await _close_a_page_with_objects(page, server)
         redirect = request.redirected_to
         response = request.existing_response
         assert redirect and redirect.url == server.EMPTY_PAGE
         assert redirect.redirected_from == request
         assert response and response.status == 302
+        assert response.request == request
         closed_page = request.frame.page
         assert closed_page.is_closed()
         assert closed_page.main_frame == request.frame
-        gone = False
-        try:
-            closed_page.keyboard
-        except Error:
-            gone = True
-        assert gone
+        assert closed_page.context == page.context
         del request, redirect, response, closed_page
         assert _not_free(refs) == []
 

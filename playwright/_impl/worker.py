@@ -44,6 +44,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class Worker(ChannelOwner):
     _channel: "WorkerChannel"
+    # Python: the page or the context has its workers; see _back_links in
+    # channel_owner.py.
+    _back_links = ("_page", "_context")
 
     @staticmethod
     def from_nullable(worker: Optional["WorkerChannel"]) -> Optional["Worker"]:

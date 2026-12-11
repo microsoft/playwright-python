@@ -188,8 +188,8 @@ class ChannelOwner(EventEmitter):
     # Python: _dispose() makes these fields weak links, so that reference counting
     # frees a disposed object; see _back_links.py. _channel_fields are the fields
     # that hold the channel of the object. _back_links are the fields that refer to
-    # an object created after this one. A class names its own fields; the names of
-    # its bases apply too.
+    # the object that has this one in the tree of the dispatchers, or to an object
+    # above it. A class names its own fields; the names of its bases apply too.
     _channel_fields: Tuple[str, ...] = ("_channel",)
     _back_links: Tuple[str, ...] = ()
 

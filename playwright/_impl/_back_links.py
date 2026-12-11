@@ -12,52 +12,58 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Python only: the links that ChannelOwner._dispose() makes weak.
+"""Python only: the links that are weak, so that reference counting frees the objects.
 
 CPython frees an object when its reference count is zero. An object in a reference
 cycle is not freed then: it waits for the cyclic garbage collector, and an object as
 old as its page waits for a full collection. The objects of the client are in such
-cycles, as the JavaScript objects are, where a cycle costs nothing:
+cycles, as the JavaScript objects are, where a cycle costs nothing.
 
-- ChannelOwner._channel and Channel._object;
-- the implementation object and its API object (_impl_to_api_mapping.py);
-- a field that refers to an object created after its owner (a back link), and the
-  field of that object that refers to the owner: Request._response and
-  Response._request.
+The rule is containment. The dispatchers of the server are a tree: a BrowserType has
+its browsers, a Browser its contexts, a BrowserContext its pages, a Page its frames,
+workers and requests, a Request its response and its routes. A link from an object to
+what it contains is a forward link, and it is strong. A link from an object to its
+container, or to an object above the container, is a back link, and it is weak:
 
-While the connection has an object, all these links are strong. dispose_links() is
-the last step of ChannelOwner._dispose(). After it, a strong link between
-implementation objects goes only from a later object to an earlier one, as the links
-of an initializer do. Such links do not make a cycle:
+- A ChannelOwner names its back links in _back_links (Frame._page,
+  Page._browser_context, Response._request). While the connection has the object,
+  they are strong. dispose_links() is the last step of ChannelOwner._dispose(), and
+  makes them weak. When the initializer has the channel of a target, that entry goes
+  away. The same step clears _parent, and makes the links to the channel and to the
+  API object weak; the object makes a new channel when the old one is gone. A
+  disposed object gets no events, and a channel has no other state.
+- An object that is not a ChannelOwner (a Locator, a Keyboard) is never disposed.
+  The back_links() decorator names its back links, and they are weak from the start.
+  Such an object also refers to its API object with a weak reference from the start.
 
-- _parent is cleared;
-- _channel is weak, and the object makes a new channel when the old one is gone. A
-  disposed object gets no events, and a channel has no other state;
-- the link to the API object is weak;
-- each field in _back_links is weak. The field holds one object, or a list, a set or
-  a dict of objects (a dict with None values, used as an ordered set). The API
-  object keeps the targets alive, so an object that the user code holds answers as
-  before. A back link whose target is gone raises. When the initializer has the
-  channel of a target, that entry goes away.
+Two objects of one container can refer to each other (a request and the next request
+of a redirect, a frame and its child frames). The link that comes from the initializer
+is the forward link, and the other one is a back link.
 
-An object that is not a ChannelOwner (a Locator, a Keyboard) is never disposed. It
-refers to its API object with a weak reference from the start.
+A back link whose target is gone raises. That does not happen to the user code: an
+API object keeps the objects above its object alive, so an object that the user code
+holds answers as before. A listener of the object that is still running when the
+object is disposed keeps them alive too.
 
 The rule for a new field is in section 14 of AGENTS.md in this directory.
 """
 
 import weakref
-from typing import Any, Callable, Dict, List, Tuple, Union
+from typing import Any, Callable, Dict, List, Tuple, Type, TypeVar, Union
 
 from playwright._impl._errors import Error, TargetClosedError
+
+T = TypeVar("T")
 
 API_ATTR = "_pw_api_instance_"
 # What a disposed object has in the place of its strong links.
 _WEAK_API_ATTR = "_pw_weak_api_instance_"
 _WEAK_CHANNEL_ATTR = "_pw_weak_channel_"
 _WEAK_LINKS_ATTR = "_pw_weak_links_"
-# On an API object: the targets of the back links of its disposed object.
+# On an API object, a task or a greenlet: the objects above its object.
 _KEEP_ALIVE_ATTR = "_pw_keep_alive_"
+# On a channel: the greenlets of its listeners that are suspended in a sync call.
+_SUSPENDED_ATTR = "_pw_suspended_listeners_"
 # On a class: the names in _channel_fields and _back_links of the class and its bases.
 _CHANNEL_FIELDS_ATTR = "_pw_channel_fields_"
 _BACK_LINKS_ATTR = "_pw_back_links_"
@@ -86,7 +92,8 @@ class _ChannelField:
 
 
 class _BackLink:
-    """A field in _back_links. A non-data descriptor, as _ChannelField."""
+    """A field in _back_links of a ChannelOwner. A non-data descriptor, as
+    _ChannelField."""
 
     def __init__(self, name: str) -> None:
         self._name = name
@@ -111,6 +118,32 @@ class _BackLink:
         if target is None:
             raise _gone(obj)
         return target
+
+
+class _WeakField:
+    """A field that back_links() names, in a class that is not a ChannelOwner. A data
+    descriptor: the field is a weak reference from the start."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+        self._slot = "_pw_weak_" + name
+
+    def __get__(self, obj: Any, objtype: Any = None) -> Any:
+        if obj is None:
+            return self
+        try:
+            ref = getattr(obj, self._slot)
+        except AttributeError:
+            raise _no_attribute(obj, self._name) from None
+        if ref is None:
+            return None
+        target = ref()
+        if target is None:
+            raise TargetClosedError()
+        return target
+
+    def __set__(self, obj: Any, value: Any) -> None:
+        setattr(obj, self._slot, None if value is None else weakref.ref(value))
 
 
 class _WeakCollection:
@@ -174,15 +207,91 @@ def _names_of(cls: type, attribute: str) -> Tuple[str, ...]:
     return tuple(names)
 
 
+def back_links(*names: str) -> Callable[[Type[T]], Type[T]]:
+    """Names the back links of a class that is not a ChannelOwner: the fields that
+    refer to the object that has this one, or to the ChannelOwner that it works
+    for."""
+
+    def decorate(cls: Type[T]) -> Type[T]:
+        for name in names:
+            setattr(cls, name, _WeakField(name))
+        setattr(cls, _BACK_LINKS_ATTR, (*getattr(cls, _BACK_LINKS_ATTR, ()), *names))
+        return cls
+
+    return decorate
+
+
+def _targets(obj: Any) -> List[Any]:
+    """The objects that obj refers to with its back links, and the objects of the
+    channels in its initializer. Their back links lead to the objects above obj."""
+    targets: List[Any] = []
+    for name in getattr(type(obj), _BACK_LINKS_ATTR, ()):
+        try:
+            value = getattr(obj, name)
+        except Exception:
+            # Not set, or gone.
+            continue
+        if isinstance(value, (dict, list, set)):
+            targets.extend(value)
+        elif value is not None:
+            targets.append(value)
+    initializer = getattr(obj, "_initializer", None)
+    if isinstance(initializer, dict):
+        for value in initializer.values():
+            target = getattr(value, "_object", None)
+            if target is not None:
+                targets.append(target)
+    return targets
+
+
+def _objects_above(obj: Any) -> List[Any]:
+    """All the objects that the back links of obj lead to."""
+    found: List[Any] = []
+    seen = {id(obj)}
+    todo = [obj]
+    while todo:
+        for target in _targets(todo.pop()):
+            if id(target) not in seen:
+                seen.add(id(target))
+                found.append(target)
+                todo.append(target)
+    return found
+
+
+def _running_listeners(owner: Any, channel: Any) -> List[Any]:
+    """The listeners of an object that did not return yet: the tasks of async
+    listeners, and the greenlets of listeners that are suspended in a sync call."""
+    running: List[Any] = []
+    for emitter in (owner, channel):
+        pending = getattr(emitter, "_pending_handlers", None)
+        if pending:
+            for futures in pending.values():
+                running.extend(futures)
+        suspended = getattr(emitter, _SUSPENDED_ATTR, None)
+        if suspended:
+            running.extend(g for g in suspended if not g.dead)
+    return running
+
+
+def listener_is_suspended(channel: Any, listener_greenlet: Any) -> None:
+    """Under the sync API: the greenlet of a listener of the channel did not finish;
+    it waits in a sync call."""
+    suspended = [g for g in getattr(channel, _SUSPENDED_ATTR, ()) if not g.dead]
+    suspended.append(listener_greenlet)
+    setattr(channel, _SUSPENDED_ATTR, suspended)
+
+
 def dispose_links(owner: Any) -> None:
     """The last step of ChannelOwner._dispose()."""
     fields = owner.__dict__
     if _WEAK_LINKS_ATTR in fields:
         return
     cls = type(owner)
+    channel = fields.get("_channel")
+    running = _running_listeners(owner, channel)
+
     owner._parent = None
 
-    channel = fields.get("_channel")
     for name in getattr(cls, _CHANNEL_FIELDS_ATTR):
         fields.pop(name, None)
     if channel is not None:
@@ -200,8 +309,8 @@ def dispose_links(owner: Any) -> None:
         links[name] = link
         targets.extend(link_targets)
     fields[_WEAK_LINKS_ATTR] = links
-    # The initializer has the channel of a target that was created before this
-    # object (the main frame of a page). A channel refers to its object.
+    # The initializer has the channel of a target (the request of a response). A
+    # channel refers to its object.
     initializer = fields.get("_initializer")
     if targets and isinstance(initializer, dict):
         for key, value in list(initializer.items()):
@@ -211,16 +320,32 @@ def dispose_links(owner: Any) -> None:
             ):
                 del initializer[key]
 
-    api_instance = fields.pop(API_ATTR, None)
-    if api_instance is not None:
-        fields[_WEAK_API_ATTR] = weakref.ref(api_instance)
-        if targets:
-            setattr(api_instance, _KEEP_ALIVE_ATTR, targets)
+    api_instance = None
+    if API_ATTR in fields:
+        api_ref = weakref.ref(fields.pop(API_ATTR))
+        fields[_WEAK_API_ATTR] = api_ref
+        # The API object is alive now only when something else has it.
+        api_instance = api_ref()
+    # The user code that has the API object, and a listener that is running, read
+    # the back links after this step. `targets` keeps the first ones until here.
+    if api_instance is not None or running:
+        above = _objects_above(owner)
+        if above:
+            if api_instance is not None:
+                setattr(api_instance, _KEEP_ALIVE_ATTR, above)
+            for listener in running:
+                try:
+                    setattr(listener, _KEEP_ALIVE_ATTR, above)
+                except AttributeError:
+                    pass
+    del targets
 
 
-def api_instance_for(impl_obj: Any, create: Callable[[Any], Any]) -> Any:
+def api_instance_for(
+    impl_obj: Any, create: Callable[[Any], Any], from_impl: Callable[[Any], Any]
+) -> Any:
     """The API object of an implementation object: the one that it has, or a new
-    one from create()."""
+    one from create(). from_impl() gives the API object of another object."""
     # A ChannelOwner that the connection has.
     api_instance = getattr(impl_obj, API_ATTR, None)
     if api_instance is not None:
@@ -231,19 +356,19 @@ def api_instance_for(impl_obj: Any, create: Callable[[Any], Any]) -> Any:
     if api_instance is not None:
         return api_instance
     api_instance = create(impl_obj)
-    links = getattr(impl_obj, _WEAK_LINKS_ATTR, None)
-    if links is None and hasattr(type(impl_obj), _BACK_LINKS_ATTR):
+    disposed = getattr(impl_obj, _WEAK_LINKS_ATTR, None) is not None
+    if not disposed and hasattr(type(impl_obj), _CHANNEL_FIELDS_ATTR):
         setattr(impl_obj, API_ATTR, api_instance)
         return api_instance
     setattr(impl_obj, _WEAK_API_ATTR, weakref.ref(api_instance))
-    if links:
-        targets: List[Any] = []
-        for link in links.values():
-            refs = link.refs if isinstance(link, _WeakCollection) else (link,)
-            targets.extend(ref() for ref in refs if ref is not None)
-        targets = [target for target in targets if target is not None]
-        if targets:
-            setattr(api_instance, _KEEP_ALIVE_ATTR, targets)
+    if disposed:
+        above = _objects_above(impl_obj)
+    else:
+        # The API objects of the targets: each one keeps what is above its object,
+        # from its dispose on.
+        above = [from_impl(target) for target in _targets(impl_obj)]
+    if above:
+        setattr(api_instance, _KEEP_ALIVE_ATTR, above)
     return api_instance
 
 

@@ -45,11 +45,11 @@ from typing import (
     Optional,
     Pattern,
     Sequence,
+    Set,
     TypeVar,
     Union,
     cast,
 )
-from weakref import WeakSet
 
 from playwright._impl._api_structures import (
     ClientCertificate,
@@ -63,6 +63,7 @@ from playwright._impl._api_structures import (
     SetCookieParam,
     StorageState,
 )
+from playwright._impl._back_links import back_links
 from playwright._impl._form_data import FormData
 from playwright._impl.channel_owner import (
     ApiCallOptions,
@@ -97,14 +98,12 @@ MultipartType = Union[
 ]
 
 
+# Python: the Playwright object has this object; see back_links() in _back_links.py.
+@back_links("_playwright")
 class APIRequest:
     def __init__(self, playwright: "Playwright") -> None:
         self._playwright = playwright
-        # Python: a WeakSet. The contexts are created after this object and refer
-        # to it, and this object is not a ChannelOwner that _dispose() takes care
-        # of (see _back_links.py). The connection has each context until its
-        # dispose.
-        self._contexts: "WeakSet[APIRequestContext]" = WeakSet()
+        self._contexts: Set["APIRequestContext"] = set()
         # Python: the generated API reads the event loop and the dispatcher fiber of
         # each object.
         self._loop = playwright._loop
@@ -206,6 +205,9 @@ class APIRequest:
 
 class APIRequestContext(ChannelOwner):
     _channel: "APIRequestContextChannel"
+    # Python: the APIRequest object has the contexts that it creates; see
+    # _back_links in channel_owner.py.
+    _back_links = ("_request",)
 
     @staticmethod
     def from_(channel: "APIRequestContextChannel") -> "APIRequestContext":
@@ -653,6 +655,8 @@ def is_json_parsable(value: Any) -> bool:
         return False
 
 
+# Python: the context has its responses; see back_links() in _back_links.py.
+@back_links("_request")
 class APIResponse:
     def __init__(
         self, context: APIRequestContext, initializer: "channels.APIResponse"

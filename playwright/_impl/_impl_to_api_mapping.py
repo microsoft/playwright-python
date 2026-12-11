@@ -69,7 +69,7 @@ class ImplToApiMapping:
         # An impl object can name the impl class whose API wraps it (_api_impl_class).
         api_class = self._mapping.get(getattr(obj, "_api_impl_class", type(obj)))
         if api_class:
-            return api_instance_for(obj, api_class)
+            return api_instance_for(obj, api_class, self.from_maybe_impl)
         else:
             return obj
 

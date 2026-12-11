@@ -152,25 +152,9 @@ URLMatchResponse = Union[str, Pattern[str], Callable[["Response"], Any]]
 
 class Page(ChannelOwner):
     _channel: "PageChannel"
-    # Python: the page creates these objects, and each of them refers to the page,
-    # as its workers do; see _back_links in channel_owner.py.
-    # The frames are here too, and not the page in Frame, although the main frame
-    # is created before its page. The user code reaches a page through its frames
-    # (frame.page, locator.page, request.frame), so a frame keeps its page, and
-    # the page does not keep its frames.
-    _back_links = (
-        "_frames",
-        "_main_frame",
-        "webmcp",
-        "_workers",
-        "keyboard",
-        "mouse",
-        "touchscreen",
-        "local_storage",
-        "session_storage",
-        "_video",
-        "screencast",
-    )
+    # Python: the context has its pages; see _back_links in
+    # channel_owner.py.
+    _back_links = ("_browser_context", "_owned_context")
 
     @staticmethod
     def from_(page: "PageChannel") -> "Page":

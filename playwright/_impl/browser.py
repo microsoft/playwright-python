@@ -74,9 +74,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class Browser(ChannelOwner):
     _channel: "BrowserChannel"
-    # Python: the contexts are created after their browser; see _back_links in
+    # Python: the browser type has its browsers; see _back_links in
     # channel_owner.py.
-    _back_links = ("_contexts",)
+    _back_links = ("_browser_type",)
 
     @staticmethod
     def from_(browser: "BrowserChannel") -> "Browser":
