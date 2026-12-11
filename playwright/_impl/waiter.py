@@ -19,6 +19,7 @@ Python: there is no AbortSignal, so rejectOnTimeout() takes the timeout only.
 
 import asyncio
 import inspect
+import weakref
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -33,7 +34,7 @@ from typing import (
 
 from playwright._impl.errors import TimeoutError
 from playwright._impl.utils.crypto import create_guid
-from playwright._impl.utils.stack_trace import rewrite_error_message
+from playwright._impl.utils.stack_trace import copy_error, rewrite_error_message
 from playwright._impl.utils.tasks import completed, fire_and_forget, race
 from playwright._impl.utils.zones import Zone, current_zone
 
@@ -57,12 +58,23 @@ class Waiter:
             {"waitId": self._wait_id, "phase": "before", "event": event},
             title=title,
         )
-        self._dispose: List[Callable[[], None]] = [
-            lambda: self._send_wait_info(
-                {"waitId": self._wait_id, "phase": "after", "error": self._error},
-                internal=True,
-            ),
-        ]
+        # Python: a weak reference. The waiter has this function, so a function that
+        # refers to the waiter is a reference cycle.
+        this = weakref.ref(self)
+
+        def send_after() -> None:
+            waiter = this()
+            if waiter is not None:
+                waiter._send_wait_info(
+                    {
+                        "waitId": waiter._wait_id,
+                        "phase": "after",
+                        "error": waiter._error,
+                    },
+                    internal=True,
+                )
+
+        self._dispose: List[Callable[[], None]] = [send_after]
 
     @staticmethod
     def create_for_event(channel_owner: "ChannelOwner", event: str) -> "Waiter":
@@ -138,12 +150,14 @@ class Waiter:
                 async def then_throw() -> bool:
                     if not await matched:
                         return False
-                    raise error() if callable(error) else error
+                    # Python: this function keeps the error; see copy_error().
+                    raise error() if callable(error) else copy_error(error)
 
                 return then_throw()
             if not matched:
                 return False
-            raise error() if callable(error) else error
+            # Python: this function keeps the error; see copy_error().
+            raise error() if callable(error) else copy_error(error)
 
         promise, dispose = wait_for_event(emitter, event, self._saved_zone, throw)
         self._reject_on(promise, dispose)
@@ -167,7 +181,8 @@ class Waiter:
 
     def throw_if_immediately_rejected(self) -> None:
         if self._immediate_error:
-            raise self._immediate_error
+            # Python: the waiter keeps the error; see copy_error().
+            raise copy_error(self._immediate_error)
 
     def dispose(self) -> None:
         for dispose in self._dispose:
@@ -180,7 +195,8 @@ class Waiter:
     ) -> Any:
         try:
             if self._immediate_error:
-                raise self._immediate_error
+                # Python: the waiter keeps the error; see copy_error().
+                raise copy_error(self._immediate_error)
             result = await race([promise, *self._failures])
             if dispose:
                 dispose()
@@ -201,6 +217,11 @@ class Waiter:
             raise rewrite_error_message(
                 e, str(e) + format_log_recording(self._logs)
             ) from None
+        finally:
+            # Python: the traceback of an error has this frame. The failures of the
+            # waiter and the promise hold the error, so with them in the frame the
+            # error is in a reference cycle, and it keeps the frames of the callers.
+            del self, promise, dispose
 
     def log(self, s: str) -> None:
         self._logs.append(s)
@@ -229,6 +250,19 @@ def wait_for_event(
 ) -> Tuple["asyncio.Future[Any]", Callable[[], None]]:
     promise: "asyncio.Future[Any]" = asyncio.get_event_loop().create_future()
 
+    # Python: the listener is in the first list while it is registered, and the
+    # promise is in the second one until the listener settles it. The JS listener
+    # refers to itself, to remove itself, and to the promise. In Python both are
+    # reference cycles: a function that refers to itself, and an error that the
+    # promise keeps while the traceback of the error has the frame of the listener.
+    registered: List[Callable[[Any], Any]] = []
+    pending: List["asyncio.Future[Any]"] = [promise]
+    del promise
+
+    def remove_listener() -> None:
+        if registered:
+            emitter.remove_listener(event, registered.pop())
+
     # Python: a sync listener. The JS listener is an async function, which runs at
     # once up to its first await; so does this one, and an async predicate continues
     # in a task.
@@ -236,14 +270,18 @@ def wait_for_event(
         def settle(matched: bool) -> None:
             if not matched:
                 return
-            emitter.remove_listener(event, listener)
-            if not promise.done():
-                promise.set_result(event_arg)
+            remove_listener()
+            if pending:
+                promise = pending.pop()
+                if not promise.done():
+                    promise.set_result(event_arg)
 
         def fail(e: BaseException) -> None:
-            emitter.remove_listener(event, listener)
-            if not promise.done():
-                promise.set_exception(e)
+            remove_listener()
+            if pending:
+                promise = pending.pop()
+                if not promise.done():
+                    promise.set_exception(e)
 
         def run() -> Any:
             try:
@@ -273,12 +311,13 @@ def wait_for_event(
 
         return saved_zone.run(run)
 
+    registered.append(listener)
     emitter.add_listener(event, listener)
 
     def dispose() -> None:
-        emitter.remove_listener(event, listener)
+        remove_listener()
 
-    return promise, dispose
+    return pending[0], dispose
 
 
 def wait_for_timeout(

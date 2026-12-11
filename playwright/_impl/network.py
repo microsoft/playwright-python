@@ -693,6 +693,9 @@ class Route(ChannelOwner):
 
 class WebSocketRoute(ChannelOwner):
     _channel: "WebSocketRouteChannel"
+    # Python: the route creates its server side, which refers to the route; see
+    # _back_links in channel_owner.py.
+    _back_links = ("_server",)
 
     @staticmethod
     def from_(route: "WebSocketRouteChannel") -> "WebSocketRoute":

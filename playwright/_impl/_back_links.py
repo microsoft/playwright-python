@@ -34,15 +34,20 @@ of an initializer do. Such links do not make a cycle:
 - _channel is weak, and the object makes a new channel when the old one is gone. A
   disposed object gets no events, and a channel has no other state;
 - the link to the API object is weak;
-- each field in _back_links is weak. The API object keeps the targets alive, so an
-  object that the user code holds answers as before. A back link whose target is
-  gone raises.
+- each field in _back_links is weak. The field holds one object, or a list, a set or
+  a dict of objects (a dict with None values, used as an ordered set). The API
+  object keeps the targets alive, so an object that the user code holds answers as
+  before. A back link whose target is gone raises. When the initializer has the
+  channel of a target, that entry goes away.
+
+An object that is not a ChannelOwner (a Locator, a Keyboard) is never disposed. It
+refers to its API object with a weak reference from the start.
 
 The rule for a new field is in section 14 of AGENTS.md in this directory.
 """
 
 import weakref
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Tuple, Union
 
 from playwright._impl._errors import Error, TargetClosedError
 
@@ -92,18 +97,58 @@ class _BackLink:
         links = obj.__dict__.get(_WEAK_LINKS_ATTR)
         if links is None or self._name not in links:
             raise _no_attribute(obj, self._name)
-        ref = links[self._name]
-        if ref is None:
+        link = links[self._name]
+        if link is None:
             return None
-        target = ref()
+        if isinstance(link, _WeakCollection):
+            targets = [ref() for ref in link.refs]
+            if any(target is None for target in targets):
+                raise _gone(obj)
+            if link.kind is dict:
+                return dict.fromkeys(targets)
+            return link.kind(targets)
+        target = link()
         if target is None:
-            # Nothing kept the target after it was disposed.
-            if obj._was_collected:
-                raise Error(
-                    "The object has been collected to prevent unbounded heap growth."
-                )
-            raise TargetClosedError()
+            raise _gone(obj)
         return target
+
+
+class _WeakCollection:
+    """The weak form of a list, a set or a dict with None values."""
+
+    def __init__(self, kind: type, refs: Tuple["weakref.ref[Any]", ...]) -> None:
+        self.kind = kind
+        self.refs = refs
+
+
+_WeakLink = Union["weakref.ref[Any]", _WeakCollection, None]
+
+
+def _weak_link(value: Any) -> Tuple[bool, _WeakLink, List[Any]]:
+    """The weak form of the value of a back link, and its targets. The first item is
+    False when the value cannot have a weak form; it stays a strong link then."""
+    try:
+        if value is None:
+            return True, None, []
+        if isinstance(value, dict) and any(v is not None for v in value.values()):
+            return False, None, []
+        if isinstance(value, (dict, list, set)):
+            targets = list(value)
+            return (
+                True,
+                _WeakCollection(type(value), tuple(weakref.ref(t) for t in targets)),
+                targets,
+            )
+        return True, weakref.ref(value), [value]
+    except TypeError:
+        return False, None, []
+
+
+def _gone(obj: Any) -> Exception:
+    # Nothing kept the target of the link after it was disposed.
+    if obj._was_collected:
+        return Error("The object has been collected to prevent unbounded heap growth.")
+    return TargetClosedError()
 
 
 def _no_attribute(obj: Any, name: str) -> AttributeError:
@@ -143,23 +188,28 @@ def dispose_links(owner: Any) -> None:
     if channel is not None:
         fields[_WEAK_CHANNEL_ATTR] = weakref.ref(channel)
 
-    links: Dict[str, Optional["weakref.ref[Any]"]] = {}
+    links: Dict[str, _WeakLink] = {}
     targets: List[Any] = []
     for name in getattr(cls, _BACK_LINKS_ATTR):
-        target = fields.get(name)
-        if target is None:
-            if name in fields:
-                del fields[name]
-                links[name] = None
+        if name not in fields:
             continue
-        try:
-            links[name] = weakref.ref(target)
-        except TypeError:
-            # A value that cannot have a weak reference stays a strong link.
+        ok, link, link_targets = _weak_link(fields[name])
+        if not ok:
             continue
         del fields[name]
-        targets.append(target)
+        links[name] = link
+        targets.extend(link_targets)
     fields[_WEAK_LINKS_ATTR] = links
+    # The initializer has the channel of a target that was created before this
+    # object (the main frame of a page). A channel refers to its object.
+    initializer = fields.get("_initializer")
+    if targets and isinstance(initializer, dict):
+        for key, value in list(initializer.items()):
+            channel_object = getattr(value, "_object", None)
+            if channel_object is not None and any(
+                channel_object is target for target in targets
+            ):
+                del initializer[key]
 
     api_instance = fields.pop(API_ATTR, None)
     if api_instance is not None:
@@ -171,22 +221,42 @@ def dispose_links(owner: Any) -> None:
 def api_instance_for(impl_obj: Any, create: Callable[[Any], Any]) -> Any:
     """The API object of an implementation object: the one that it has, or a new
     one from create()."""
+    # A ChannelOwner that the connection has.
     api_instance = getattr(impl_obj, API_ATTR, None)
     if api_instance is not None:
         return api_instance
-    links = getattr(impl_obj, _WEAK_LINKS_ATTR, None)
-    if links is None:
-        api_instance = create(impl_obj)
-        setattr(impl_obj, API_ATTR, api_instance)
-        return api_instance
-    # A disposed object.
+    # A disposed ChannelOwner, or an object that is not a ChannelOwner.
     ref = getattr(impl_obj, _WEAK_API_ATTR, None)
     api_instance = ref() if ref is not None else None
-    if api_instance is None:
-        api_instance = create(impl_obj)
-        setattr(impl_obj, _WEAK_API_ATTR, weakref.ref(api_instance))
-        targets = [link() for link in links.values() if link is not None]
+    if api_instance is not None:
+        return api_instance
+    api_instance = create(impl_obj)
+    links = getattr(impl_obj, _WEAK_LINKS_ATTR, None)
+    if links is None and hasattr(type(impl_obj), _BACK_LINKS_ATTR):
+        setattr(impl_obj, API_ATTR, api_instance)
+        return api_instance
+    setattr(impl_obj, _WEAK_API_ATTR, weakref.ref(api_instance))
+    if links:
+        targets: List[Any] = []
+        for link in links.values():
+            refs = link.refs if isinstance(link, _WeakCollection) else (link,)
+            targets.extend(ref() for ref in refs if ref is not None)
         targets = [target for target in targets if target is not None]
         if targets:
             setattr(api_instance, _KEEP_ALIVE_ATTR, targets)
     return api_instance
+
+
+def weak_listener(obj: Any, listener: Callable[..., Any]) -> Callable[..., Any]:
+    """A listener for an event of obj itself, that calls listener(obj, *args). It
+    refers to obj with a weak reference: obj has the listener, so with a strong
+    reference obj would refer to itself, a reference cycle."""
+    ref = weakref.ref(obj)
+
+    def weak(*args: Any) -> Any:
+        target = ref()
+        if target is not None:
+            return listener(target, *args)
+        return None
+
+    return weak

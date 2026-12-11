@@ -118,3 +118,6 @@ Please use the Async API instead."""
                 t.cancel()
             self._loop.run_until_complete(self._loop.shutdown_asyncgens())
             self._loop.close()
+        # The Playwright object has this method as its stop(), so with a reference
+        # to that object this context manager is in a reference cycle.
+        self.__dict__.pop("_playwright", None)

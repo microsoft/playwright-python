@@ -95,6 +95,22 @@ def rewrite_error_message(e: Exception, new_message: str) -> Exception:
     return rewritten.with_traceback(e.__traceback__)
 
 
+def copy_error(e: BaseException) -> BaseException:
+    """Python only: a copy of an error that an object keeps, to raise in its place.
+
+    An error that is raised gets the frame that raises it in its traceback, and the
+    frame refers to the frames of its callers. When one of those frames refers to
+    the object that keeps the error (a future, a waiter, the connection), the error
+    and the frames are in a reference cycle, which keeps the locals of the user
+    code until the cyclic garbage collector runs. The traceback of the same error
+    also grows with each raise. The copy has the traceback that the error has now.
+    """
+    try:
+        return copy.copy(e).with_traceback(e.__traceback__)
+    except Exception:
+        return e
+
+
 def stringify_stack_frames(frames: List[StackFrame]) -> List[str]:
     stack_lines: List[str] = []
     for frame in frames:

@@ -36,6 +36,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class Playwright(ChannelOwner):
     _channel: "PlaywrightChannel"
+    # Python: the Playwright object creates its APIRequest, which refers to it; see
+    # _back_links in channel_owner.py.
+    _back_links = ("request",)
 
     def __init__(
         self,

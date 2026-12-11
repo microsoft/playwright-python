@@ -77,6 +77,9 @@ if TYPE_CHECKING:  # pragma: no cover
 
 class BrowserType(ChannelOwner):
     _channel: "BrowserTypeChannel"
+    # Python: the Playwright object and the contexts are created after the browser
+    # type; see _back_links in channel_owner.py.
+    _back_links = ("_playwright", "_contexts")
 
     def __init__(
         self,

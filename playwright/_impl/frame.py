@@ -115,6 +115,10 @@ MouseButton = Literal["left", "middle", "right"]
 
 class Frame(ChannelOwner):
     _channel: "FrameChannel"
+    # Python: the child frames are created after the frame, and the frame creates
+    # its WebMCP object; see _back_links in channel_owner.py. _page is not here,
+    # although the page of a main frame is created after the frame: see Page.
+    _back_links = ("_child_frames", "webmcp")
 
     @staticmethod
     def from_(frame: "FrameChannel") -> "Frame":

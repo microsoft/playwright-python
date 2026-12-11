@@ -426,7 +426,12 @@ install_links(ChannelOwner)
 
 async def _mapped(awaitable: Awaitable[Any], mapper: Callable[[Any], Any]) -> Any:
     # Python: the result of a channel call, mapped by the generated channel method.
-    return mapper(await awaitable)
+    try:
+        return mapper(await awaitable)
+    finally:
+        # Python: when the awaitable is a future that failed, it holds the error,
+        # and the traceback of the error has this frame: a reference cycle.
+        del awaitable
 
 
 def api_call(

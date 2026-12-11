@@ -59,6 +59,7 @@ from playwright._impl._api_structures import (
     Position,
     ViewportSize,
 )
+from playwright._impl._back_links import weak_listener
 from playwright._impl._greenlets import (
     BindingGreenlet,
     LocatorHandlerGreenlet,
@@ -151,6 +152,25 @@ URLMatchResponse = Union[str, Pattern[str], Callable[["Response"], Any]]
 
 class Page(ChannelOwner):
     _channel: "PageChannel"
+    # Python: the page creates these objects, and each of them refers to the page,
+    # as its workers do; see _back_links in channel_owner.py.
+    # The frames are here too, and not the page in Frame, although the main frame
+    # is created before its page. The user code reaches a page through its frames
+    # (frame.page, locator.page, request.frame), so a frame keeps its page, and
+    # the page does not keep its frames.
+    _back_links = (
+        "_frames",
+        "_main_frame",
+        "webmcp",
+        "_workers",
+        "keyboard",
+        "mouse",
+        "touchscreen",
+        "local_storage",
+        "session_storage",
+        "_video",
+        "screencast",
+    )
 
     @staticmethod
     def from_(page: "PageChannel") -> "Page":
@@ -288,15 +308,25 @@ class Page(ChannelOwner):
 
         # Not ported: this.coverage = new Coverage(this._channel), JavaScript only.
 
+        # Python: weak_listener(). The page has these listeners, so a listener that
+        # refers to the page is a reference cycle.
         self.once(
             Events.Page.Close,
-            lambda _: self._closed_or_crashed_scope.close(
-                self._close_error_with_reason()
+            weak_listener(
+                self,
+                lambda page, _: page._closed_or_crashed_scope.close(
+                    page._close_error_with_reason()
+                ),
             ),
         )
         self.once(
             Events.Page.Crash,
-            lambda _: self._closed_or_crashed_scope.close(TargetClosedError()),
+            weak_listener(
+                self,
+                lambda page, _: page._closed_or_crashed_scope.close(
+                    TargetClosedError()
+                ),
+            ),
         )
 
         self._set_event_to_subscription_mapping(

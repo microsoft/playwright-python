@@ -61,6 +61,7 @@ from playwright._impl._api_structures import (
     SetCookieParam,
     StorageState,
 )
+from playwright._impl._back_links import weak_listener
 from playwright._impl.cdp_session import CDPSession
 from playwright._impl.channel_owner import (
     ChannelOwner,
@@ -107,6 +108,16 @@ RecorderEventSink = Any
 
 class BrowserContext(ChannelOwner):
     _channel: "BrowserContextChannel"
+    # Python: the pages and the service workers are created after their context,
+    # and the context creates its clock and its credentials; see _back_links in
+    # channel_owner.py.
+    _back_links = (
+        "_pages",
+        "_owner_page",
+        "_service_workers",
+        "clock",
+        "credentials",
+    )
 
     @staticmethod
     def from_(context: "BrowserContextChannel") -> "BrowserContext":
@@ -295,9 +306,13 @@ class BrowserContext(ChannelOwner):
 
         self._channel.onRecorderEvent(on_recorder_event)
         self._closed_promise = self._loop.create_future()
+        # Python: weak_listener(). The context has this listener, so a listener that
+        # refers to the context is a reference cycle.
         self.once(
             Events.BrowserContext.Close,
-            lambda context: self._closed_promise.set_result(None),
+            weak_listener(
+                self, lambda self, context: self._closed_promise.set_result(None)
+            ),
         )
 
         self._set_event_to_subscription_mapping(

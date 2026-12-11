@@ -23,6 +23,7 @@ ported: the signature takes one argument.
 import asyncio
 from typing import TYPE_CHECKING, Any, Awaitable, Callable, Optional
 
+from playwright._impl._back_links import weak_listener
 from playwright._impl.channel_owner import ChannelOwner, api_call, from_channel
 from playwright._impl.console_message import ConsoleMessage
 from playwright._impl.errors import TargetClosedError
@@ -86,9 +87,16 @@ class Worker(ChannelOwner):
             self.emit(Events.Worker.Close, self)
 
         self._channel.onClose(on_close)
+        # Python: weak_listener(). The worker has this listener, so a listener that
+        # refers to the worker is a reference cycle.
         self.once(
             Events.Worker.Close,
-            lambda _: self._closed_scope.close(self._close_error_with_reason()),
+            weak_listener(
+                self,
+                lambda worker, _: worker._closed_scope.close(
+                    worker._close_error_with_reason()
+                ),
+            ),
         )
 
     def _close_error_with_reason(self) -> TargetClosedError:

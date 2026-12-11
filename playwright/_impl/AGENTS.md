@@ -543,13 +543,23 @@ Python frees an object when its reference count is zero. An object in a referenc
 waits for the cyclic garbage collector, and an old object can wait for a long time. In
 JavaScript a cycle costs nothing, so the upstream objects refer to each other freely.
 
-The port keeps those lines. `ChannelOwner._dispose()` makes the links of a cycle weak
-(`_back_links.py`), so that a disposed object is free when the user code drops it. Two
-declarations in a class name the fields:
+The port keeps those lines, and the client breaks the cycles when an object is disposed
+or an error is raised. `test_should_free_objects_without_the_cyclic_garbage_collector`
+in `tests/async/python/test_asyncio.py` runs with the collector off. It fails when an
+object of a closed page or of a stopped Playwright is not free, and it names the field
+that refers to the object.
+
+### 14.1 Links between objects
+
+`ChannelOwner._dispose()` makes the links of a cycle weak (`_back_links.py`), so that a
+disposed object is free when the user code drops it. `Connection.close()` disposes all
+the objects. Two declarations in a class name the fields:
 
 - `_back_links`: each field that refers to an object **created after** the object that
-  has the field. Such a field never comes from the initializer: a later object sets it,
-  as in `self._request._response = self`. The field holds one `ChannelOwner` or `None`.
+  has the field. Such a field never comes from the initializer. A later object sets it
+  (`self._request._response = self`), a later object joins it (`context._pages`), or
+  the object creates a helper and gives it `self` (`self.keyboard = Keyboard(self)`).
+  The field holds one object, or a list, a set or a dict with `None` values.
 - `_channel_fields`: a field that holds the channel of its own object under a second
   name (`ElementHandle._element_channel`).
 
@@ -561,12 +571,37 @@ class Request(ChannelOwner):
     _back_links = ("_redirected_to", "_response")
 ```
 
-At a roll, when a new field of a request, a response, a route or a handle refers to a
-later object, add its name. Do not change the lines that read and write the field.
-`test_should_free_objects_without_the_cyclic_garbage_collector` in
-`tests/async/python/test_asyncio.py` fails when one of these objects is not free after
-its page closes, and it names the field.
+At a roll, add the name of each new field of this kind. Do not change the lines that
+read and write the field. One pair has the other direction: a frame keeps its page
+(`Frame._page`), and `Page` names `_main_frame` and `_frames`, because the user code
+reaches a page through its frames.
 
-Not covered yet: `Page`, `Frame`, `BrowserContext`, `Browser`, `BrowserType` and
-`Playwright` refer to their later objects with collections and helpers, and a closed
-page is still in a cycle. Do not add `_back_links` to these classes.
+An object that is not a `ChannelOwner` is never disposed. When it collects later
+objects, use a `WeakSet` (`APIRequest._contexts`) and mark it.
+
+### 14.2 Listeners and functions
+
+- An object has its listeners. A listener that an object adds to itself must not refer
+  to the object: `self.once(event, weak_listener(self, lambda self, arg: ...))`.
+- A function must not refer to itself, as a JS listener does to remove itself. Keep
+  the function in a list while it is registered (`wait_for_event()` in `waiter.py`).
+
+### 14.3 Errors
+
+The traceback of an error has the frame that raised it, and that frame refers to the
+frames of its callers, with the locals of the user code. So an error that an object
+keeps must not get a new traceback, and a frame must not keep the error that it raises.
+
+- An error that an object keeps (a future, a waiter, the connection) is raised as a
+  copy: `raise copy_error(self._closed_error)`.
+- A function that raises an error from a parameter or a local drops the name:
+  `try: raise error` / `finally: del error`.
+- A function that awaits a future from a parameter or a local drops the name in a
+  `finally`, when the future can fail (`_mapped()` in `channel_owner.py`).
+
+### 14.4 What is not covered
+
+- A listener, a route handler or a binding of the user code that uses its page. The
+  page has the handler, so that is a cycle that the user code makes.
+- A page that has locator handlers when it closes.
+- A route handler that never settles its route.

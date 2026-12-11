@@ -45,11 +45,11 @@ from typing import (
     Optional,
     Pattern,
     Sequence,
-    Set,
     TypeVar,
     Union,
     cast,
 )
+from weakref import WeakSet
 
 from playwright._impl._api_structures import (
     ClientCertificate,
@@ -100,7 +100,11 @@ MultipartType = Union[
 class APIRequest:
     def __init__(self, playwright: "Playwright") -> None:
         self._playwright = playwright
-        self._contexts: Set["APIRequestContext"] = set()
+        # Python: a WeakSet. The contexts are created after this object and refer
+        # to it, and this object is not a ChannelOwner that _dispose() takes care
+        # of (see _back_links.py). The connection has each context until its
+        # dispose.
+        self._contexts: "WeakSet[APIRequestContext]" = WeakSet()
         # Python: the generated API reads the event loop and the dispatcher fiber of
         # each object.
         self._loop = playwright._loop
