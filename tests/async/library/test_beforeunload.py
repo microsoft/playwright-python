@@ -171,6 +171,9 @@ async def test_BU_009_should_support_dismissing_the_dialog_multiple_times(
 
     await dialog.dismiss()
 
+    # Chromium ignores a close request that arrives before the previous beforeunload finished. Make a renderer round-trip.
+    await page.evaluate("1")
+
     async with page.expect_event("dialog") as dialog_info2:
         await page.close(run_before_unload=True)
     dialog2 = await dialog_info2.value

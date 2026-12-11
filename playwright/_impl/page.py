@@ -345,7 +345,7 @@ class Page(ChannelOwner):
                 continue
             if route_handler.will_expire():
                 self._routes.pop(index)
-            handled = await route_handler.handle(route)
+            handled = await route_handler.handle(route, self)
             # unrouteAll() replaces _routes and updates interception after waiting for handlers.
             if route_handlers is self._routes and not self._routes:
                 fire_and_forget(self._disable_interception())

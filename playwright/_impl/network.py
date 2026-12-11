@@ -66,6 +66,7 @@ from playwright._impl.channel_owner import (
 )
 from playwright._impl.errors import Error, is_target_closed_error
 from playwright._impl.event_context_manager import EventContextManagerImpl
+from playwright._impl.event_emitter import EventEmitter
 from playwright._impl.events import Events
 from playwright._impl.internal_structures import Headers, HeadersArray
 from playwright._impl.isomorphic.headers import headers_object_to_array
@@ -649,6 +650,9 @@ class Route(ChannelOwner):
     def _check_not_handled(self) -> None:
         if not self._handling_promise:
             raise Error("Route is already handled!")
+
+    def _is_handled(self) -> bool:
+        return not self._handling_promise
 
     def _report_handled(self, done: bool) -> None:
         chain = cast(ManualPromise[bool], self._handling_promise)
@@ -1274,14 +1278,16 @@ class RouteHandler:
     def matches(self, request_url: str) -> bool:
         return url_matches(self._base_url, request_url, self.url)
 
-    async def handle(self, route: Route) -> bool:
-        return await self._saved_zone.run_async(lambda: self._handle_impl(route))
+    # The owner is the page or the context that the route was added to.
+    async def handle(self, route: Route, owner: EventEmitter) -> bool:
+        return await self._saved_zone.run_async(lambda: self._handle_impl(route, owner))
 
-    async def _handle_impl(self, route: Route) -> bool:
+    async def _handle_impl(self, route: Route, owner: EventEmitter) -> bool:
         handler_invocation = _HandlerInvocation(ManualPromise(), route)
         self._active_invocations.add(handler_invocation)
+        handled_promise = route._start_handling()
         try:
-            return await self._handle_internal(route)
+            return await self._handle_internal(route, handled_promise)
         except Exception as e:
             # If the handler was stopped (without waiting for completion), we ignore all exceptions.
             if self._ignore_exception:
@@ -1296,7 +1302,18 @@ class RouteHandler:
                     e,
                     f"\"{cast(Error, e).message}\" while running route callback.\nConsider awaiting `{await_prefix}page.unroute_all(behavior='ignoreErrors')`\nbefore the end of the test to ignore remaining routes in flight.",
                 )
-            raise e
+            if not owner.listener_count("error"):
+                raise e
+            owner.emit("error", e)
+            # The handler has completed the request or fell back before it failed.
+            if route._is_handled():
+                return await handled_promise
+            # Abort the request, so that a handler that blocks requests does not let them through.
+            try:
+                await route.abort(error_code=None)
+            except Exception:
+                pass
+            return True
         finally:
             handler_invocation.complete.resolve()
             self._active_invocations.discard(handler_invocation)
@@ -1322,9 +1339,10 @@ class RouteHandler:
 
             return wait()
 
-    async def _handle_internal(self, route: Route) -> bool:
+    async def _handle_internal(
+        self, route: Route, handled_promise: Awaitable[bool]
+    ) -> bool:
         self.handled_count += 1
-        handled_promise = route._start_handling()
         # Extract handler into a variable to avoid [RouteHandler.handler] in the stack.
         handler = self.handler
         # Python: under the sync API the handler may block in a sync call, so it

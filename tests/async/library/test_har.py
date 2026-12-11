@@ -424,12 +424,26 @@ async def test_HA_017_should_skip_invalid_expires(
     har = await page_with_har()
     server.set_route(
         "/empty.html",
-        set_cookie_route("name=value;Expires=Sat Sep 14 01:02:27 CET 2024"),
+        set_cookie_route("name=value;Expires=Sat Sep 32 01:02:27 CET 2024"),
     )
     await har.page.goto(server.EMPTY_PAGE)
     log = await har.get_log()
     cookies = log["entries"][0]["response"]["cookies"]
     assert cookies[0] == {"name": "name", "value": "value"}
+
+
+async def test_HA_116_should_read_two_digit_expires_year_in_set_cookies(
+    page_with_har: PageWithHar, server: Server
+) -> None:
+    har = await page_with_har()
+    server.set_route(
+        "/empty.html", set_cookie_route("name=value; Expires=21 Oct 60 07:28:00 GMT")
+    )
+    await har.page.goto(server.EMPTY_PAGE)
+    log = await har.get_log()
+    assert log["entries"][0]["response"]["cookies"] == [
+        {"name": "name", "value": "value", "expires": "2060-10-21T07:28:00.000Z"}
+    ]
 
 
 async def test_HA_018_should_include_set_cookies_with_comma(

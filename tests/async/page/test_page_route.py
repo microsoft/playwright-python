@@ -1545,3 +1545,69 @@ async def test_RO_202_should_continue_a_request_reported_while_interception_was_
         )
     await page.route("**/never-requested", handler)
     assert await body_promise == '{"foo": "bar"}\n'
+
+
+async def test_RO_203_should_emit_error_and_abort_the_request_when_the_handler_fails(
+    page: Page, server: Server
+) -> None:
+    reached_server = False
+
+    def handle(request: TestServerRequest) -> None:
+        nonlocal reached_server
+        reached_server = True
+        request.write(b"from server")
+        request.finish()
+
+    server.set_route("/blocked", handle)
+    errors: List[Error] = []
+    page.on("error", errors.append)
+
+    async def handler(route: Route) -> None:
+        raise Error("handler failed")
+
+    await page.route("**/blocked", handler)
+    await page.goto(server.EMPTY_PAGE)
+    result = await page.evaluate(
+        "() => fetch('/blocked').then(() => 'fetched', () => 'failed')"
+    )
+    assert result == "failed"
+    assert [error.message for error in errors] == ["handler failed"]
+    assert reached_server is False
+
+
+async def test_RO_204_should_not_abort_the_request_when_the_handler_fails_after_it_fulfilled_the_route(
+    page: Page, server: Server
+) -> None:
+    errors: List[Error] = []
+    page.on("error", errors.append)
+
+    async def handler(route: Route) -> None:
+        await route.fulfill(body="mocked")
+        raise Error("handler failed")
+
+    await page.route("**/data", handler)
+    await page.goto(server.EMPTY_PAGE)
+    text = await page.evaluate("() => fetch('/data').then(response => response.text())")
+    assert text == "mocked"
+    await wait_for_list(page, errors)
+    assert [error.message for error in errors] == ["handler failed"]
+
+
+async def test_RO_205_should_run_the_next_handler_when_the_handler_fails_after_fallback(
+    page: Page, server: Server
+) -> None:
+    errors: List[Error] = []
+    page.on("error", errors.append)
+    await page.route(
+        "**/data", lambda route: route.fulfill(body="from the next handler")
+    )
+
+    async def handler(route: Route) -> None:
+        await route.fallback()
+        raise Error("handler failed")
+
+    await page.route("**/data", handler)
+    await page.goto(server.EMPTY_PAGE)
+    text = await page.evaluate("() => fetch('/data').then(response => response.text())")
+    assert text == "from the next handler"
+    assert [error.message for error in errors] == ["handler failed"]

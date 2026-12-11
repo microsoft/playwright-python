@@ -615,6 +615,24 @@ async def test_FE_079_should_remove_cookie_with_expires_far_in_the_past(
     assert not server_request_info.value.getHeader("cookie")
 
 
+async def test_FE_189_should_read_two_digit_expires_years_0_69_as_2000_2069(
+    request_context: APIRequestContext, server: Server
+) -> None:
+    set_cookie_route(
+        server,
+        "/setcookie.html",
+        lambda: [
+            "a=v; expires=Thu, 21 Oct 60 07:28:00 GMT",
+            "b=v; expires=Thu, 21 Oct 99 07:28:00 GMT",
+        ],
+    )
+    await request_context.get(f"{server.PREFIX}/setcookie.html")
+    cookies = (await request_context.storage_state())["cookies"]
+    assert [[c["name"], c["expires"]] for c in cookies] == [
+        ["a", datetime(2060, 10, 21, 7, 28, tzinfo=timezone.utc).timestamp()]
+    ]
+
+
 async def test_FE_080_should_store_cookie_from_set_cookie_header_even_if_it_contains_equal_signs(
     lookup_request_context: APIRequestContext, server: Server
 ) -> None:
