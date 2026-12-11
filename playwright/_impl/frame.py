@@ -59,7 +59,7 @@ from playwright._impl.element_handle import (
     convert_input_files,
     convert_select_option_values,
 )
-from playwright._impl.errors import Error
+from playwright._impl.errors import Error, is_target_closed_error
 from playwright._impl.event_context_manager import EventContextManagerImpl
 from playwright._impl.event_emitter import EventEmitter
 from playwright._impl.events import Events
@@ -1268,14 +1268,17 @@ class Frame(ChannelOwner):
                     if details.get("received")
                     else None
                 )
+                custom_error_message = details.get("customErrorMessage")
+                if custom_error_message is None and is_target_closed_error(e):
+                    custom_error_message = e.message
                 return {
                     "matches": is_not,
                     "received": received,
                     "log": e._log,
                     "timedOut": details.get("timedOut"),
                     "errorMessage": (
-                        "Error: " + details["customErrorMessage"]
-                        if details.get("customErrorMessage")
+                        "Error: " + custom_error_message
+                        if custom_error_message
                         else None
                     ),
                 }

@@ -1263,15 +1263,17 @@ async def test_SS_064_page_screenshot_animations_should_wait_for_fonts_to_load(
         wait_until="domcontentloaded",  # 'load' will not happen if webfont is pending
     )
 
+    # A screenshot that is taken before the font starts to load does not wait for it.
+    while not font_requests:
+        await page.wait_for_timeout(10)
+    font_request = font_requests[0]
+
     # Make sure screenshot times out while webfont is stalled.
     with pytest.raises(Error) as exc_info:
         await page.screenshot(timeout=200)
     assert "waiting for fonts to load..." in exc_info.value.message
     assert "Timeout 200ms exceeded" in exc_info.value.message
 
-    while not font_requests:
-        await page.wait_for_timeout(10)
-    font_request = font_requests[0]
     reactor.callFromThread(
         font_request.serve_file, server.static_path / "webfont" / "iconfont.woff2"
     )

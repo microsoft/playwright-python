@@ -168,6 +168,9 @@ def test_BU_009_should_support_dismissing_the_dialog_multiple_times(
 
     dialog.dismiss()
 
+    # Chromium ignores a close request that arrives before the previous beforeunload finished. Make a renderer round-trip.
+    page.evaluate("1")
+
     with page.expect_event("dialog") as dialog_info2:
         page.close(run_before_unload=True)
     dialog2 = dialog_info2.value

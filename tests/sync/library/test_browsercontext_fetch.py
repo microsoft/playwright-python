@@ -21,6 +21,8 @@ import json
 import threading
 import time
 import zlib
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Generator, List, Optional
 from urllib.parse import parse_qs, parse_qsl, quote, urlencode, urlparse
@@ -39,6 +41,7 @@ from playwright.sync_api import (
     sync_playwright,
 )
 from tests.helpers.multipart import MultipartPart, parse_multipart
+from tests.helpers.remote_server import RunServer
 from tests.helpers.resolving_proxy import ResolvingProxy
 from tests.server import (
     HTTPServer,
@@ -580,6 +583,36 @@ def test_FE_111_should_preserve_cookie_order_from_set_cookie_header(
     with server.expect_request("/empty.html") as request_info:
         page.request.get(server.EMPTY_PAGE)
     assert request_info.value.getHeader("cookie") == "cookie.0=foo; cookie.1=bar"
+
+
+def test_FE_190_should_read_expires_date_without_a_time_zone_as_utc(
+    browser_type: BrowserType, server: Server
+) -> None:
+    tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
+    utc_date = format_datetime(tomorrow, usegmt=True)
+    asctime_date = f"{utc_date[:3]} {utc_date[8:11]} {utc_date[5:7]} {utc_date[17:25]} {utc_date[12:16]}"
+    set_cookie_route(
+        server,
+        "/setcookie.html",
+        [
+            f"nozone=v; expires={utc_date.replace(' GMT', '')}",
+            f"asctime=v; expires={asctime_date}",
+        ],
+    )
+    # The server must not be in UTC, otherwise the local time is the same as UTC.
+    remote_server = RunServer(env={"TZ": "Asia/Kolkata"})
+    try:
+        browser = browser_type.connect(remote_server.ws_endpoint)
+        context = browser.new_context()
+        context.request.get(server.PREFIX + "/setcookie.html")
+        cookies = context.cookies()
+        assert {c["name"]: c["expires"] for c in cookies} == {
+            "nozone": tomorrow.timestamp(),
+            "asctime": tomorrow.timestamp(),
+        }
+        browser.close()
+    finally:
+        remote_server.close()
 
 
 def test_FE_112_should_support_cookie_with_empty_value(

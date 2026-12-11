@@ -2337,6 +2337,15 @@ class BrowserContext(AsyncContextManager):
     @typing.overload
     def expect_event(
         self,
+        event: typing.Literal["error"],
+        predicate: typing.Optional[typing.Callable[["Error"], bool]] = None,
+        *,
+        timeout: typing.Optional[float] = None,
+    ) -> AsyncEventContextManager["Error"]: ...
+
+    @typing.overload
+    def expect_event(
+        self,
         event: typing.Literal["frameattached"],
         predicate: typing.Optional[typing.Callable[["Frame"], bool]] = None,
         *,
@@ -2848,6 +2857,22 @@ class BrowserContext(AsyncContextManager):
     @typing.overload
     def on(
         self,
+        event: Literal["error"],
+        f: typing.Callable[["Error"], "typing.Union[typing.Awaitable[None], None]"],
+    ) -> None:
+        """
+        Emitted when a listener of an event of this context fails with an error, or when a handler that was added with
+        `browser_context.route()` fails with an error. Errors from async listeners and handlers are included.
+
+        When a route handler fails before it completes the request, the request is aborted.
+
+        When there are no listeners for this event, the error is not handled and can stop the process. Errors from the
+        listeners and route handlers of a page are emitted on that page, see `page.on('error')`.
+        """
+
+    @typing.overload
+    def on(
+        self,
         event: Literal["frameattached"],
         f: typing.Callable[["Frame"], "typing.Union[typing.Awaitable[None], None]"],
     ) -> None:
@@ -3093,6 +3118,22 @@ class BrowserContext(AsyncContextManager):
         Emitted when attachment download started in any page belonging to this context. User can access basic file
         operations on downloaded content via the passed `Download` instance. See also `page.on('download')` to receive
         events about a specific page."""
+
+    @typing.overload
+    def once(
+        self,
+        event: Literal["error"],
+        f: typing.Callable[["Error"], "typing.Union[typing.Awaitable[None], None]"],
+    ) -> None:
+        """
+        Emitted when a listener of an event of this context fails with an error, or when a handler that was added with
+        `browser_context.route()` fails with an error. Errors from async listeners and handlers are included.
+
+        When a route handler fails before it completes the request, the request is aborted.
+
+        When there are no listeners for this event, the error is not handled and can stop the process. Errors from the
+        listeners and route handlers of a page are emitted on that page, see `page.on('error')`.
+        """
 
     @typing.overload
     def once(
@@ -3795,6 +3836,15 @@ class BrowserContext(AsyncContextManager):
     @typing.overload
     async def wait_for_event(
         self,
+        event: typing.Literal["error"],
+        predicate: typing.Optional[typing.Callable[["Error"], bool]] = None,
+        *,
+        timeout: typing.Optional[float] = None,
+    ) -> "Error": ...
+
+    @typing.overload
+    async def wait_for_event(
+        self,
         event: typing.Literal["frameattached"],
         predicate: typing.Optional[typing.Callable[["Frame"], bool]] = None,
         *,
@@ -4034,7 +4084,7 @@ class BrowserType(AsyncBase):
 
         The default browser context is accessible via `browser.contexts`.
 
-        **NOTE** Connecting over the Chrome DevTools Protocol is only supported for Chromium-based browsers.
+        **NOTE** This method works only with browsers that support the Chrome DevTools Protocol (CDP).
 
         **NOTE** This connection is significantly lower fidelity than the Playwright protocol connection via
         `browser_type.connect()`. If you are experiencing issues or attempting to use advanced functionality, you probably
@@ -17125,6 +17175,15 @@ class Page(AsyncContextManager):
     @typing.overload
     def expect_event(
         self,
+        event: typing.Literal["error"],
+        predicate: typing.Optional[typing.Callable[["Error"], bool]] = None,
+        *,
+        timeout: typing.Optional[float] = None,
+    ) -> AsyncEventContextManager["Error"]: ...
+
+    @typing.overload
+    def expect_event(
+        self,
         event: typing.Literal["filechooser"],
         predicate: typing.Optional[typing.Callable[["FileChooser"], bool]] = None,
         *,
@@ -19246,6 +19305,32 @@ class Page(AsyncContextManager):
     @typing.overload
     def on(
         self,
+        event: Literal["error"],
+        f: typing.Callable[["Error"], "typing.Union[typing.Awaitable[None], None]"],
+    ) -> None:
+        """
+        Emitted when a listener of an event of this page fails with an error, or when a handler that was added with
+        `page.route()` fails with an error. Errors from async listeners and handlers are included.
+
+        When a route handler fails before it completes the request, the request is aborted.
+
+        When there are no listeners for this event, the error is not handled and can stop the process. Errors from the
+        listeners and route handlers of the context are emitted on the context, see `browser_context.on('error')`.
+
+        ```py
+        page.on(\"error\", lambda error: print(f\"handler failed: {error}\"))
+
+        async def handle(route):
+            # An error here goes to the \"error\" listener, and the request is aborted.
+            response = await route.fetch()
+            await route.fulfill(response=response)
+
+        await page.route(\"**/api/**\", handle)
+        ```"""
+
+    @typing.overload
+    def on(
+        self,
         event: Literal["filechooser"],
         f: typing.Callable[
             ["FileChooser"], "typing.Union[typing.Awaitable[None], None]"
@@ -19523,6 +19608,32 @@ class Page(AsyncContextManager):
         """
         Emitted when attachment download started. User can access basic file operations on downloaded content via the
         passed `Download` instance."""
+
+    @typing.overload
+    def once(
+        self,
+        event: Literal["error"],
+        f: typing.Callable[["Error"], "typing.Union[typing.Awaitable[None], None]"],
+    ) -> None:
+        """
+        Emitted when a listener of an event of this page fails with an error, or when a handler that was added with
+        `page.route()` fails with an error. Errors from async listeners and handlers are included.
+
+        When a route handler fails before it completes the request, the request is aborted.
+
+        When there are no listeners for this event, the error is not handled and can stop the process. Errors from the
+        listeners and route handlers of the context are emitted on the context, see `browser_context.on('error')`.
+
+        ```py
+        page.on(\"error\", lambda error: print(f\"handler failed: {error}\"))
+
+        async def handle(route):
+            # An error here goes to the \"error\" listener, and the request is aborted.
+            response = await route.fetch()
+            await route.fulfill(response=response)
+
+        await page.route(\"**/api/**\", handle)
+        ```"""
 
     @typing.overload
     def once(
@@ -21149,6 +21260,15 @@ class Page(AsyncContextManager):
         *,
         timeout: typing.Optional[float] = None,
     ) -> "Download": ...
+
+    @typing.overload
+    async def wait_for_event(
+        self,
+        event: typing.Literal["error"],
+        predicate: typing.Optional[typing.Callable[["Error"], bool]] = None,
+        *,
+        timeout: typing.Optional[float] = None,
+    ) -> "Error": ...
 
     @typing.overload
     async def wait_for_event(

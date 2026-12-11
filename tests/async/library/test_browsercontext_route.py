@@ -523,3 +523,24 @@ async def test_RO_184_should_fulfill_popup_main_request_using_alias(
         await page.get_by_text("click me").click()
     popup = await popup_info.value
     await expect(popup.locator("body")).to_have_text("hello")
+
+
+async def test_RO_206_should_emit_error_on_the_context_when_the_context_handler_fails(
+    context: BrowserContext, page: Page, server: Server
+) -> None:
+    context_errors: List[Error] = []
+    page_errors: List[Error] = []
+    context.on("error", context_errors.append)
+    page.on("error", page_errors.append)
+
+    async def handler(route: Route) -> None:
+        raise Error("handler failed")
+
+    await context.route("**/blocked", handler)
+    await page.goto(server.EMPTY_PAGE)
+    result = await page.evaluate(
+        "() => fetch('/blocked').then(() => 'fetched', () => 'failed')"
+    )
+    assert result == "failed"
+    assert [error.message for error in context_errors] == ["handler failed"]
+    assert page_errors == []

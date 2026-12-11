@@ -1528,3 +1528,67 @@ def test_RO_202_should_continue_a_request_reported_while_interception_was_disabl
             enable_interception,
         )
     assert body == '{"foo": "bar"}\n'
+
+
+def test_RO_203_should_emit_error_and_abort_the_request_when_the_handler_fails(
+    page: Page, server: Server
+) -> None:
+    reached_server = False
+
+    def handle(request: TestServerRequest) -> None:
+        nonlocal reached_server
+        reached_server = True
+        request.write(b"from server")
+        request.finish()
+
+    server.set_route("/blocked", handle)
+    errors: List[Error] = []
+    page.on("error", errors.append)
+
+    def handler(route: Route) -> None:
+        raise Error("handler failed")
+
+    page.route("**/blocked", handler)
+    page.goto(server.EMPTY_PAGE)
+    result = page.evaluate(
+        "() => fetch('/blocked').then(() => 'fetched', () => 'failed')"
+    )
+    assert result == "failed"
+    assert [error.message for error in errors] == ["handler failed"]
+    assert reached_server is False
+
+
+def test_RO_204_should_not_abort_the_request_when_the_handler_fails_after_it_fulfilled_the_route(
+    page: Page, server: Server
+) -> None:
+    errors: List[Error] = []
+    page.on("error", errors.append)
+
+    def handler(route: Route) -> None:
+        route.fulfill(body="mocked")
+        raise Error("handler failed")
+
+    page.route("**/data", handler)
+    page.goto(server.EMPTY_PAGE)
+    text = page.evaluate("() => fetch('/data').then(response => response.text())")
+    assert text == "mocked"
+    wait_for_list(page, errors)
+    assert [error.message for error in errors] == ["handler failed"]
+
+
+def test_RO_205_should_run_the_next_handler_when_the_handler_fails_after_fallback(
+    page: Page, server: Server
+) -> None:
+    errors: List[Error] = []
+    page.on("error", errors.append)
+    page.route("**/data", lambda route: route.fulfill(body="from the next handler"))
+
+    def handler(route: Route) -> None:
+        route.fallback()
+        raise Error("handler failed")
+
+    page.route("**/data", handler)
+    page.goto(server.EMPTY_PAGE)
+    text = page.evaluate("() => fetch('/data').then(response => response.text())")
+    assert text == "from the next handler"
+    assert [error.message for error in errors] == ["handler failed"]

@@ -15,8 +15,10 @@
 """Port of tests/library/chromium/connect-over-cdp.spec.ts."""
 
 import asyncio
+import concurrent.futures
 import json
 import os
+import platform
 import re
 import signal
 import sys
@@ -254,7 +256,12 @@ async def test_CD_004_should_connect_when_an_existing_page_has_been_discarded(
     port: int,
     create_user_data_dir: Any,
     server: Server,
+    is_mac: bool,
 ) -> None:
+    if is_mac and platform.machine().lower() in ("arm64", "aarch64"):
+        pytest.skip(
+            'fixme: The "Urgent Discard" link is sometimes disabled on the macOS arm64 bot. Not reproducible locally.'
+        )
     user_data_dir: Path = create_user_data_dir()
     # chrome://discards is an internal debug page that is only available with this pref.
     (user_data_dir / "Local State").write_text(
@@ -1138,13 +1145,28 @@ async def test_CD_057_should_connect_to_an_existing_page_that_activated_a_preren
     # Chromium does not prerender in a tab with a DevTools session attached, so the tab
     # must prerender and activate before anything connects to it. Launch the browser
     # without Playwright and open the tab through the http endpoint.
+    # Page A clicks the link only after page B started to prerender. A click before
+    # that is a regular navigation, and the test does not test anything.
+    # Python: server handlers run on the reactor thread, so use a thread-safe future.
+    prerender_started: concurrent.futures.Future[None] = concurrent.futures.Future()
+
+    def started(request: TestServerRequest) -> None:
+        prerender_started.set_result(None)
+        request.finish()
+
+    def wait_for_prerender(request: TestServerRequest) -> None:
+        prerender_started.add_done_callback(lambda _: request.finish())
+
+    server.set_route("/prerender-started", started)
+    server.set_route("/wait-for-prerender", wait_for_prerender)
+
     def page_a(request: TestServerRequest) -> None:
         request.setHeader("Content-Type", "text/html")
         request.write(
             b"""
       <script type="speculationrules">{"prerender":[{"source":"list","urls":["/prerender-b.html"]}]}</script>
       <a id="go" href="/prerender-b.html">go</a>
-      <script>setTimeout(() => go.click(), 1000)</script>
+      <script>fetch('/wait-for-prerender').then(() => go.click())</script>
     """
         )
         request.finish()
@@ -1152,7 +1174,10 @@ async def test_CD_057_should_connect_to_an_existing_page_that_activated_a_preren
     def page_b(request: TestServerRequest) -> None:
         request.setHeader("Content-Type", "text/html")
         request.write(
-            b"""<title>Page B</title><button onclick="alert('hi')">button</button>"""
+            b"""
+      <title>Page B</title><button onclick="alert('hi')">button</button>
+      <script>if (document.prerendering) fetch('/prerender-started')</script>
+    """
         )
         request.finish()
 
