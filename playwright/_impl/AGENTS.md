@@ -559,7 +559,9 @@ its parent as the last type argument of `Dispatcher<...>`:
 export class FrameDispatcher extends Dispatcher<Frame, channels.FrameChannel, BrowserContextDispatcher | PageDispatcher>
 ```
 
-So a context or a page has the frame. The tree of the objects that Python has:
+So a context or a page has the frame. The server sends the parent of each object when
+it creates the object (`__create__`), and again when the parent changes (`__adopt__`).
+`ChannelOwner._parent` records it, so the client has the same tree:
 
 ```
 Root
@@ -574,47 +576,48 @@ Root
                    Page ── Request ── Response, Route
 ```
 
-- A link from an object to what it has is a **forward link**, and it stays strong:
-  `BrowserContext._pages`, `Page._frames`, `Request._response`.
-- A link from an object to its parent, or to an object above its parent, is a **back
-  link**, and it is weak: `Page._browser_context`, `Frame._page`, `Response._request`.
-- A helper that an object creates for itself is in the tree under that object:
-  `Page.keyboard` is a forward link, and `Keyboard._page` is a back link. The same
-  holds for an object that works for a `ChannelOwner`: `Locator._frame`.
-- Two objects of one parent can refer to each other. The link that comes from the
-  initializer is the forward link, and the other one is the back link:
-  `Request._redirected_from` and `_redirected_to`, `Frame._parent_frame` and
-  `_child_frames`, `Playwright.chromium` and `BrowserType._playwright`.
+- A link from an object to an object inside it is a **forward link**, and it stays
+  strong: `BrowserContext._pages`, `Page._frames`, `Request._response`.
+- Every other link from a `ChannelOwner` to a `ChannelOwner` is weak after the object
+  that has the field is disposed:
+  - a link to its parent, or to an object above its parent: `Page._browser_context`,
+    `Frame._page`, `Response._request`;
+  - a link to an object next to it: `Request._redirected_from` and `_redirected_to`,
+    `Frame._parent_frame` and `_child_frames`, `Playwright.chromium` and
+    `BrowserType._playwright`;
+  - a link to an object of another connection: `Browser._browser_type` after
+    `connect()`.
 
-Name each back link. Do not change the lines that read and write the field.
+No class names these links. `ChannelOwner._dispose()` reads the fields of the object,
+and it finds each link and its direction from the parents of the target
+(`dispose_links()` in `_back_links.py`). So a new field of a `ChannelOwner` needs no
+step at a roll. `Connection.close()` disposes all the objects.
+
+A **helper** is an object that a `ChannelOwner` creates for itself and keeps in a
+field: `Page.keyboard`, `BrowserContext.clock`. It is not a `ChannelOwner`, so it is
+not in the tree and it is never disposed. The `back_links()` decorator names its field
+that refers to the object that has it. That field is weak from the start.
 
 ```python
-class Frame(ChannelOwner):
-    _channel: "FrameChannel"
-    # Python: the page has its frames; see _back_links in channel_owner.py.
-    _back_links = ("_page", "_child_frames")
-
-
 # Python: the page has this object; see back_links() in _back_links.py.
 @back_links("_page")
 class Keyboard:
 ```
 
-- In a `ChannelOwner`, `_back_links` names the fields. They are strong while the
-  connection has the object, and `ChannelOwner._dispose()` makes them weak
-  (`_back_links.py`). `Connection.close()` disposes all the objects.
-- In a class that is not a `ChannelOwner`, the `back_links()` decorator names the
-  fields. They are weak from the start, because such an object is never disposed.
-- `_channel_fields` names a field that holds the channel of its own object under a
-  second name (`ElementHandle._element_channel`).
+In the tree, a helper is where the object that has it is. So `Page.keyboard` is a
+forward link, and `APIRequestContext._request`, a link to the helper of the
+`Playwright` object, is weak after the context is disposed.
 
-A back link whose target is gone raises `TargetClosedError`. The user code does not see
-that: the API object of an object keeps the objects above it alive, and so does a
-listener of the object that is still running when the object is disposed.
+An object that is not a `ChannelOwner` and that no object keeps in a field (a
+`Locator`, a `ConsoleMessage`, a `Download`) gets no decorator. Nothing refers to it,
+so its links are not part of a cycle, and they stay strong.
 
-At a roll, when a class gets a field that refers to another object, find the two
-dispatchers in the tree. A field that points up the tree is a back link. Do not name a
-forward link: the object would lose what it has.
+A weak link whose target is gone raises `TargetClosedError`. The user code does not see
+that: the API object of an object keeps the objects that its weak links lead to, and
+so does a listener of the object that is still running when the object is disposed.
+
+At a roll, when a new class is not a `ChannelOwner` and a `ChannelOwner` keeps it in a
+field, give it the decorator. Do not change the lines that read and write the field.
 
 ### 14.2 Listeners and functions
 

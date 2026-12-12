@@ -50,11 +50,11 @@ It lists each changed upstream file with the Python file to port it to. For each
 read `git -C .upstream diff $old $new -- <file>` and port it hunk by hunk:
 
 - client code: into the module it names; `(no Python port yet)` is a new module;
-  a new field that refers to the parent or the owner of its object is a back link:
-  the parent is the parent of its dispatcher in
-  `.upstream/packages/playwright-core/src/server/dispatchers/`. Name the field as
-  section 14 of `playwright/_impl/AGENTS.md` says, and run
-  `test_should_free_objects_without_the_cyclic_garbage_collector`;
+  a new class that is not a `ChannelOwner`, and that a `ChannelOwner` keeps in a
+  field, is a helper: name its link to that object with the `back_links()` decorator,
+  as section 14 of `playwright/_impl/AGENTS.md` says, and run
+  `test_should_free_objects_without_the_cyclic_garbage_collector`. A new field of a
+  `ChannelOwner` needs no step;
 - tests: into the async and the sync file it names. New test names come from
   `python scripts/check_test_registry.py --missing <id>`;
 - test assets and snapshot images: copy them to the place it names;

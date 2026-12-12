@@ -152,9 +152,6 @@ URLMatchResponse = Union[str, Pattern[str], Callable[["Response"], Any]]
 
 class Page(ChannelOwner):
     _channel: "PageChannel"
-    # Python: the context has its pages; see _back_links in
-    # channel_owner.py.
-    _back_links = ("_browser_context", "_owned_context")
 
     @staticmethod
     def from_(page: "PageChannel") -> "Page":

@@ -386,7 +386,7 @@ class Connection(EventEmitter):
             listener_greenlet.switch(method, listener, (params,))
             if not listener_greenlet.dead:
                 # The listener waits in a sync call. When the object is disposed
-                # before it returns, it still reads the back links of the object;
+                # before it returns, it still reads the weak links of the object;
                 # see _back_links.py.
                 listener_is_suspended(channel, listener_greenlet)
 

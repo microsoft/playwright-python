@@ -108,9 +108,6 @@ RecorderEventSink = Any
 
 class BrowserContext(ChannelOwner):
     _channel: "BrowserContextChannel"
-    # Python: the browser has its contexts; see _back_links in
-    # channel_owner.py.
-    _back_links = ("_browser",)
 
     @staticmethod
     def from_(context: "BrowserContextChannel") -> "BrowserContext":

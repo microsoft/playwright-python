@@ -19,37 +19,51 @@ cycle is not freed then: it waits for the cyclic garbage collector, and an objec
 old as its page waits for a full collection. The objects of the client are in such
 cycles, as the JavaScript objects are, where a cycle costs nothing.
 
-The rule is containment. The dispatchers of the server are a tree: a BrowserType has
-its browsers, a Browser its contexts, a BrowserContext its pages, a Page its frames,
-workers and requests, a Request its response and its routes. A link from an object to
-what it contains is a forward link, and it is strong. A link from an object to its
-container, or to an object above the container, is a back link, and it is weak:
+The rule is containment, and the tree is the one that the server sends. The
+dispatchers of the server are a tree: a BrowserType has its browsers, a Browser its
+contexts, a BrowserContext its pages, a Page its frames, workers and requests, a
+Request its response and its routes. The server names the parent of each object when
+it creates the object, and ChannelOwner._parent records it. So the client has the
+same tree.
 
-- A ChannelOwner names its back links in _back_links (Frame._page,
-  Page._browser_context, Response._request). While the connection has the object,
-  they are strong. dispose_links() is the last step of ChannelOwner._dispose(), and
-  makes them weak. When the initializer has the channel of a target, that entry goes
-  away. The same step clears _parent, and makes the links to the channel and to the
-  API object weak; the object makes a new channel when the old one is gone. A
-  disposed object gets no events, and a channel has no other state.
-- An object that is not a ChannelOwner (a Locator, a Keyboard) is never disposed.
-  The back_links() decorator names its back links, and they are weak from the start.
-  Such an object also refers to its API object with a weak reference from the start.
+- A link from a ChannelOwner to an object inside it (a child, a child of a child) is
+  a forward link, and it is strong: Page._frames, Request._response.
+- Every other link from a ChannelOwner to a ChannelOwner is weak after the object is
+  disposed: a link to its parent or to an object above it (Frame._page,
+  Response._request), to an object next to it (Request._redirected_to,
+  Frame._child_frames, Playwright.chromium), to an object of another connection.
 
-Two objects of one container can refer to each other (a request and the next request
-of a redirect, a frame and its child frames). The link that comes from the initializer
-is the forward link, and the other one is a back link.
+No class names these links. dispose_links() is the last step of
+ChannelOwner._dispose(). It reads the fields of the object, and it finds each link
+and its direction from the parents of the target. A field that is a list, a set or
+a dict with None values is one link when all its items are. When the initializer has
+the channel of a target, that entry goes away. The same step clears _parent, and
+makes the links to the channel and to the API object weak; the object makes a new
+channel when the old one is gone. A disposed object gets no events, and a channel
+has no other state.
 
-A back link whose target is gone raises. That does not happen to the user code: an
-API object keeps the objects above its object alive, so an object that the user code
-holds answers as before. A listener of the object that is still running when the
-object is disposed keeps them alive too.
+A helper is an object that a ChannelOwner creates for itself and keeps (a Keyboard,
+a Clock). It is not a ChannelOwner, so it is not in the tree, and it is never
+disposed. The back_links() decorator names the fields that refer to the object that
+has it, and they are weak from the start. In the tree, a helper is where the object
+that has it is: Page.keyboard is a forward link, and APIRequestContext._request, a
+link to the helper of the Playwright object, is not.
 
-The rule for a new field is in section 14 of AGENTS.md in this directory.
+An object that is not a ChannelOwner refers to its API object with a weak reference
+from the start. Such an object that no ChannelOwner keeps (a Locator, a
+ConsoleMessage) needs nothing more: its links are strong, and it is free when the
+user code drops it.
+
+A weak link whose target is gone raises. That does not happen to the user code: an
+API object keeps the objects that the weak links of its object lead to, so an object
+that the user code holds answers as before. A listener of the object that is still
+running when the object is disposed keeps them alive too.
+
+The rule for a new class is in section 14 of AGENTS.md in this directory.
 """
 
 import weakref
-from typing import Any, Callable, Dict, List, Tuple, Type, TypeVar, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Type, TypeVar, Union
 
 from playwright._impl._errors import Error, TargetClosedError
 
@@ -60,19 +74,34 @@ API_ATTR = "_pw_api_instance_"
 _WEAK_API_ATTR = "_pw_weak_api_instance_"
 _WEAK_CHANNEL_ATTR = "_pw_weak_channel_"
 _WEAK_LINKS_ATTR = "_pw_weak_links_"
-# On an API object, a task or a greenlet: the objects above its object.
+_WEAK_PARENT_ATTR = "_pw_weak_parent_"
+# On a helper: the weak reference of a field that back_links() names.
+_WEAK_FIELD_PREFIX = "_pw_weak_"
+# On an API object, a task or a greenlet: the objects that it keeps alive.
 _KEEP_ALIVE_ATTR = "_pw_keep_alive_"
 # On a channel: the greenlets of its listeners that are suspended in a sync call.
 _SUSPENDED_ATTR = "_pw_suspended_listeners_"
-# On a class: the names in _channel_fields and _back_links of the class and its bases.
-_CHANNEL_FIELDS_ATTR = "_pw_channel_fields_"
+# On a class: what its instances are for the links. _OWNER for ChannelOwner,
+# _CHANNEL for Channel, _HELPER for a class with back_links().
+_KIND_ATTR = "_pw_link_kind_"
+_NOT_A_LINK = 0
+_OWNER = 1
+_HELPER = 2
+_CHANNEL = 3
+_COLLECTION = 4
+# On a helper class: the names that back_links() got.
 _BACK_LINKS_ATTR = "_pw_back_links_"
+
+# The kind of each type that was the type of a field. dispose_links() reads every
+# field of an object, and most fields are not links: this makes the test one lookup.
+_kinds: Dict[type, int] = {}
+_MAX_KINDS = 1000
 
 
 class _ChannelField:
-    """A field in _channel_fields. A non-data descriptor: Python reads the attribute
-    of the instance while it is there, and calls __get__() only after dispose_links()
-    removed it."""
+    """A field that holds the channel of its object. A non-data descriptor: Python
+    reads the attribute of the instance while it is there, and calls __get__() only
+    after dispose_links() removed it."""
 
     def __init__(self, name: str) -> None:
         self._name = name
@@ -92,8 +121,8 @@ class _ChannelField:
 
 
 class _BackLink:
-    """A field in _back_links of a ChannelOwner. A non-data descriptor, as
-    _ChannelField."""
+    """A field of a ChannelOwner that dispose_links() made weak. A non-data
+    descriptor, as _ChannelField."""
 
     def __init__(self, name: str) -> None:
         self._name = name
@@ -105,8 +134,6 @@ class _BackLink:
         if links is None or self._name not in links:
             raise _no_attribute(obj, self._name)
         link = links[self._name]
-        if link is None:
-            return None
         if isinstance(link, _WeakCollection):
             targets = [ref() for ref in link.refs]
             if any(target is None for target in targets):
@@ -121,12 +148,12 @@ class _BackLink:
 
 
 class _WeakField:
-    """A field that back_links() names, in a class that is not a ChannelOwner. A data
-    descriptor: the field is a weak reference from the start."""
+    """A field that back_links() names, in a helper. A data descriptor: the field
+    is a weak reference from the start."""
 
     def __init__(self, name: str) -> None:
         self._name = name
-        self._slot = "_pw_weak_" + name
+        self._slot = _WEAK_FIELD_PREFIX + name
 
     def __get__(self, obj: Any, objtype: Any = None) -> Any:
         if obj is None:
@@ -154,27 +181,22 @@ class _WeakCollection:
         self.refs = refs
 
 
-_WeakLink = Union["weakref.ref[Any]", _WeakCollection, None]
+_WeakLink = Union["weakref.ref[Any]", _WeakCollection]
 
 
-def _weak_link(value: Any) -> Tuple[bool, _WeakLink, List[Any]]:
-    """The weak form of the value of a back link, and its targets. The first item is
-    False when the value cannot have a weak form; it stays a strong link then."""
+def _weak_link(value: Any) -> Optional[Tuple[_WeakLink, List[Any]]]:
+    """The weak form of the value of a link, and its targets. None when the value
+    cannot have a weak form; it stays a strong link then."""
     try:
-        if value is None:
-            return True, None, []
-        if isinstance(value, dict) and any(v is not None for v in value.values()):
-            return False, None, []
         if isinstance(value, (dict, list, set)):
             targets = list(value)
             return (
-                True,
                 _WeakCollection(type(value), tuple(weakref.ref(t) for t in targets)),
                 targets,
             )
-        return True, weakref.ref(value), [value]
+        return weakref.ref(value), [value]
     except TypeError:
-        return False, None, []
+        return None
 
 
 def _gone(obj: Any) -> Exception:
@@ -188,54 +210,171 @@ def _no_attribute(obj: Any, name: str) -> AttributeError:
     return AttributeError(f"'{type(obj).__name__}' object has no attribute '{name}'")
 
 
-def install_links(cls: type) -> None:
-    """Installs the descriptors of the fields that a ChannelOwner class names in
-    _channel_fields and _back_links."""
-    for name in cls.__dict__.get("_channel_fields", ()):
-        setattr(cls, name, _ChannelField(name))
-    for name in cls.__dict__.get("_back_links", ()):
-        setattr(cls, name, _BackLink(name))
-    setattr(cls, _CHANNEL_FIELDS_ATTR, _names_of(cls, "_channel_fields"))
-    setattr(cls, _BACK_LINKS_ATTR, _names_of(cls, "_back_links"))
+def install_channel_owner(owner_class: type, channel_class: type) -> None:
+    """Marks the ChannelOwner class and the Channel class, and installs the
+    descriptor of ChannelOwner._channel."""
+    setattr(owner_class, _KIND_ATTR, _OWNER)
+    setattr(owner_class, "_channel", _ChannelField("_channel"))
+    setattr(channel_class, _KIND_ATTR, _CHANNEL)
 
 
-def _names_of(cls: type, attribute: str) -> Tuple[str, ...]:
-    names: Dict[str, None] = {}
-    for base in reversed(cls.__mro__):
-        for name in base.__dict__.get(attribute, ()):
-            names[name] = None
-    return tuple(names)
+def _install(cls: type, name: str, descriptor: type) -> bool:
+    """Gives the class the descriptor that reads the field `name` after
+    dispose_links() removed it from an instance. A field has no descriptor until
+    the first time that it is a weak link. False when the class has another
+    attribute with this name; the field stays a strong link then."""
+    for base in cls.__mro__:
+        if name in base.__dict__:
+            return type(base.__dict__[name]) is descriptor
+    setattr(cls, name, descriptor(name))
+    return True
 
 
 def back_links(*names: str) -> Callable[[Type[T]], Type[T]]:
-    """Names the back links of a class that is not a ChannelOwner: the fields that
-    refer to the object that has this one, or to the ChannelOwner that it works
-    for."""
+    """Names the back links of a helper: the fields that refer to the ChannelOwner
+    that has it."""
 
     def decorate(cls: Type[T]) -> Type[T]:
         for name in names:
             setattr(cls, name, _WeakField(name))
         setattr(cls, _BACK_LINKS_ATTR, (*getattr(cls, _BACK_LINKS_ATTR, ()), *names))
+        setattr(cls, _KIND_ATTR, _HELPER)
         return cls
 
     return decorate
 
 
-def _targets(obj: Any) -> List[Any]:
-    """The objects that obj refers to with its back links, and the objects of the
-    channels in its initializer. Their back links lead to the objects above obj."""
+def _kind(value: Any) -> int:
+    cls = type(value)
+    kind = _kinds.get(cls)
+    if kind is None:
+        if cls is dict or cls is list or cls is set:
+            kind = _COLLECTION
+        else:
+            kind = getattr(cls, _KIND_ATTR, _NOT_A_LINK)
+        if len(_kinds) >= _MAX_KINDS:
+            _kinds.clear()
+        _kinds[cls] = kind
+    return kind
+
+
+def _is_inside(obj: Any, owner: Any) -> bool:
+    """True when the ChannelOwner obj is in the tree under owner."""
+    while True:
+        fields = obj.__dict__
+        parent = fields.get("_parent")
+        if parent is None:
+            # A disposed object, or the root.
+            ref = fields.get(_WEAK_PARENT_ATTR)
+            parent = ref() if ref is not None else None
+            if parent is None:
+                return False
+        if parent is owner:
+            return True
+        obj = parent
+
+
+def _back_link_targets(helper: Any) -> List[Any]:
+    """The objects that the back links of a helper refer to."""
     targets: List[Any] = []
-    for name in getattr(type(obj), _BACK_LINKS_ATTR, ()):
+    fields = helper.__dict__
+    for name in getattr(type(helper), _BACK_LINKS_ATTR, ()):
+        ref = fields.get(_WEAK_FIELD_PREFIX + name)
+        target = ref() if ref is not None else None
+        if target is not None:
+            targets.append(target)
+    return targets
+
+
+def _leads_out(value: Any, kind: int, owner: Any) -> bool:
+    """True when value is a ChannelOwner that is not inside owner, or a helper of an
+    object that is not owner and not inside it."""
+    if kind == _OWNER:
+        return value is owner or not _is_inside(value, owner)
+    if kind == _HELPER:
+        for target in _back_link_targets(value):
+            if target is owner:
+                return False
+            if _kind(target) == _OWNER and _is_inside(target, owner):
+                return False
+        return True
+    return False
+
+
+def _all_lead_out(value: Any, owner: Any) -> bool:
+    """True for a list, a set or a dict with None values that is not empty, when
+    each item leads out of owner."""
+    if not value:
+        return False
+    if type(value) is dict:
+        for item, item_value in value.items():
+            if item_value is not None or not _leads_out(item, _kind(item), owner):
+                return False
+        return True
+    for item in value:
+        if not _leads_out(item, _kind(item), owner):
+            return False
+    return True
+
+
+def _links_out(
+    owner: Any, channel: Any = None, channel_names: Optional[List[str]] = None
+) -> List[Tuple[str, Any]]:
+    """The fields of a ChannelOwner that are links, and that lead out of it. With
+    channel_names, also adds to it the names of the fields that hold `channel`."""
+    found: List[Tuple[str, Any]] = []
+    kinds = _kinds
+    for name, value in owner.__dict__.items():
         try:
-            value = getattr(obj, name)
-        except Exception:
-            # Not set, or gone.
+            kind = kinds[type(value)]
+        except KeyError:
+            kind = _kind(value)
+        if kind == _NOT_A_LINK:
             continue
-        if isinstance(value, (dict, list, set)):
-            targets.extend(value)
-        elif value is not None:
-            targets.append(value)
-    initializer = getattr(obj, "_initializer", None)
+        if kind == _CHANNEL:
+            if channel_names is not None and value is channel:
+                channel_names.append(name)
+        elif name == "_parent":
+            continue
+        elif kind == _COLLECTION:
+            if value and _all_lead_out(value, owner):
+                found.append((name, value))
+        elif _leads_out(value, kind, owner):
+            found.append((name, value))
+    return found
+
+
+def _targets(obj: Any) -> List[Any]:
+    """The objects that the weak links of obj lead to, and the objects of the
+    channels in its initializer. The weak links of a ChannelOwner that is not
+    disposed are the links that dispose_links() will make weak."""
+    targets: List[Any] = []
+    fields = getattr(obj, "__dict__", None)
+    if fields is None:
+        return targets
+    if _kind(obj) == _OWNER:
+        links = fields.get(_WEAK_LINKS_ATTR)
+        if links is None:
+            for _, value in _links_out(obj):
+                if _kind(value) == _COLLECTION:
+                    targets.extend(value)
+                else:
+                    targets.append(value)
+        else:
+            for link in links.values():
+                refs = link.refs if isinstance(link, _WeakCollection) else (link,)
+                for ref in refs:
+                    target = ref()
+                    if target is not None:
+                        targets.append(target)
+    else:
+        # A helper, or an object that no ChannelOwner keeps: its back links, and
+        # the ChannelOwners in its fields.
+        targets.extend(_back_link_targets(obj))
+        for value in fields.values():
+            if _kind(value) == _OWNER:
+                targets.append(value)
+    initializer = fields.get("_initializer")
     if isinstance(initializer, dict):
         for value in initializer.values():
             target = getattr(value, "_object", None)
@@ -245,7 +384,7 @@ def _targets(obj: Any) -> List[Any]:
 
 
 def _objects_above(obj: Any) -> List[Any]:
-    """All the objects that the back links of obj lead to."""
+    """All the objects that the weak links of obj lead to, and their weak links."""
     found: List[Any] = []
     seen = {id(obj)}
     todo = [obj]
@@ -290,24 +429,30 @@ def dispose_links(owner: Any) -> None:
     channel = fields.get("_channel")
     running = _running_listeners(owner, channel)
 
-    owner._parent = None
-
-    for name in getattr(cls, _CHANNEL_FIELDS_ATTR):
-        fields.pop(name, None)
-    if channel is not None:
-        fields[_WEAK_CHANNEL_ATTR] = weakref.ref(channel)
-
     links: Dict[str, _WeakLink] = {}
     targets: List[Any] = []
-    for name in getattr(cls, _BACK_LINKS_ATTR):
-        if name not in fields:
-            continue
-        ok, link, link_targets = _weak_link(fields[name])
-        if not ok:
+    # _channel, and a second name of it (ElementHandle._element_channel).
+    channel_names: List[str] = []
+    for name, value in _links_out(owner, channel, channel_names):
+        weak = _weak_link(value)
+        if weak is None or not _install(cls, name, _BackLink):
             continue
         del fields[name]
-        links[name] = link
-        targets.extend(link_targets)
+        links[name] = weak[0]
+        targets.extend(weak[1])
+
+    # The objects that have this one in their fields find it by its parent.
+    parent = fields.get("_parent")
+    if parent is not None:
+        fields[_WEAK_PARENT_ATTR] = weakref.ref(parent)
+        fields["_parent"] = None
+
+    if channel is not None:
+        for name in channel_names:
+            if _install(cls, name, _ChannelField):
+                del fields[name]
+        fields[_WEAK_CHANNEL_ATTR] = weakref.ref(channel)
+
     fields[_WEAK_LINKS_ATTR] = links
     # The initializer has the channel of a target (the request of a response). A
     # channel refers to its object.
@@ -327,7 +472,7 @@ def dispose_links(owner: Any) -> None:
         # The API object is alive now only when something else has it.
         api_instance = api_ref()
     # The user code that has the API object, and a listener that is running, read
-    # the back links after this step. `targets` keeps the first ones until here.
+    # the weak links after this step. `targets` keeps the first ones until here.
     if api_instance is not None or running:
         above = _objects_above(owner)
         if above:
@@ -357,15 +502,15 @@ def api_instance_for(
         return api_instance
     api_instance = create(impl_obj)
     disposed = getattr(impl_obj, _WEAK_LINKS_ATTR, None) is not None
-    if not disposed and hasattr(type(impl_obj), _CHANNEL_FIELDS_ATTR):
+    if not disposed and _kind(impl_obj) == _OWNER:
         setattr(impl_obj, API_ATTR, api_instance)
         return api_instance
     setattr(impl_obj, _WEAK_API_ATTR, weakref.ref(api_instance))
     if disposed:
         above = _objects_above(impl_obj)
     else:
-        # The API objects of the targets: each one keeps what is above its object,
-        # from its dispose on.
+        # The API objects of the targets: each one keeps what the weak links of
+        # its object lead to, from its dispose on.
         above = [from_impl(target) for target in _targets(impl_obj)]
     if above:
         setattr(api_instance, _KEEP_ALIVE_ATTR, above)

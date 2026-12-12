@@ -205,9 +205,6 @@ class APIRequest:
 
 class APIRequestContext(ChannelOwner):
     _channel: "APIRequestContextChannel"
-    # Python: the APIRequest object has the contexts that it creates; see
-    # _back_links in channel_owner.py.
-    _back_links = ("_request",)
 
     @staticmethod
     def from_(channel: "APIRequestContextChannel") -> "APIRequestContext":
@@ -655,8 +652,6 @@ def is_json_parsable(value: Any) -> bool:
         return False
 
 
-# Python: the context has its responses; see back_links() in _back_links.py.
-@back_links("_request")
 class APIResponse:
     def __init__(
         self, context: APIRequestContext, initializer: "channels.APIResponse"

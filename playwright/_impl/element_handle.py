@@ -79,11 +79,6 @@ MouseButton = Literal["left", "middle", "right"]
 
 class ElementHandle(JSHandle):
     _element_channel: "ElementHandleChannel"
-    # Python: _element_channel is a second name of _channel; see _channel_fields in
-    # channel_owner.py.
-    _channel_fields = ("_element_channel",)
-    # Python: the frame has its element handles; see _back_links in channel_owner.py.
-    _back_links = ("_frame",)
 
     @staticmethod
     def from_(

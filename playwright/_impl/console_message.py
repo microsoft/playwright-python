@@ -23,7 +23,6 @@ of each object.
 from typing import TYPE_CHECKING, List, Literal, Optional, Union, cast
 
 from playwright._impl._api_structures import SourceLocation
-from playwright._impl._back_links import back_links
 from playwright._impl.js_handle import JSHandle
 
 if TYPE_CHECKING:  # pragma: no cover
@@ -64,9 +63,6 @@ ConsoleMessageEvent = Union[
 ]
 
 
-# Python: the message is of its page or worker; see back_links() in
-# _back_links.py.
-@back_links("_page", "_worker")
 class ConsoleMessage:
     def __init__(
         self,

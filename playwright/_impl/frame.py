@@ -115,10 +115,6 @@ MouseButton = Literal["left", "middle", "right"]
 
 class Frame(ChannelOwner):
     _channel: "FrameChannel"
-    # Python: the page has its frames. A frame refers to its parent frame from its
-    # initializer, so the link to the child frames is the back link; see
-    # _back_links in channel_owner.py.
-    _back_links = ("_page", "_child_frames")
 
     @staticmethod
     def from_(frame: "FrameChannel") -> "Frame":

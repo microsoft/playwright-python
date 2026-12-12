@@ -27,6 +27,7 @@ import pytest
 from playwright._impl.event_emitter import EventEmitter
 from playwright.async_api import (
     Error,
+    Locator,
     Page,
     Request,
     Route,
@@ -207,15 +208,18 @@ async def _stop_without_close(
     refs = [weakref.ref(api_object._impl_obj) for api_object in objects]
     del objects
     await playwright.stop()
+    # The objects that this code holds answer as before.
+    assert playwright[browser_name].name == browser_name
+    assert browser.browser_type.name == browser_name
     return refs
 
 
 async def _close_a_page_with_objects(
     page: Page, server: Server
-) -> "Tuple[Request, List[weakref.ReferenceType[Any]]]":
-    # Returns the first request of a page that is closed now, and weak references
-    # to the implementation objects of the page: the page, its frames, its
-    # keyboard, a locator, requests, responses, routes and handles.
+) -> "Tuple[Request, Locator, List[weakref.ReferenceType[Any]]]":
+    # Returns the first request and a locator of a page that is closed now, and
+    # weak references to the implementation objects of the page: the page, its
+    # frames, its keyboard, the locator, requests, responses, routes and handles.
     refs: "List[weakref.ReferenceType[Any]]" = []
     requests: List[Request] = []
 
@@ -244,12 +248,13 @@ async def _close_a_page_with_objects(
         track(frame)
     del frame
     track(closing_page.keyboard)
-    track(closing_page.locator("body"))
+    locator = closing_page.locator("body")
+    track(locator)
     await closing_page.close()
     first_request = requests[0]
     # The closed page has the listener, and the listener has this list.
     requests.clear()
-    return first_request, refs
+    return first_request, locator, refs
 
 
 def _not_free(refs: "List[weakref.ReferenceType[Any]]") -> List[str]:
@@ -300,20 +305,29 @@ async def test_should_free_objects_without_the_cyclic_garbage_collector(
         assert emitter_ref() is None
 
         # A request of a closed page gives its redirect, its response, its frame,
-        # its page and the context of the page while the user code holds it. After
-        # that, all the objects of the page are free.
-        request, refs = await _close_a_page_with_objects(page, server)
+        # the page and the child frames of the frame, and the context of the page
+        # while the user code holds it. After that, all the objects of the page
+        # are free.
+        request, locator, refs = await _close_a_page_with_objects(page, server)
         redirect = request.redirected_to
         response = request.existing_response
         assert redirect and redirect.url == server.EMPTY_PAGE
         assert redirect.redirected_from == request
         assert response and response.status == 302
         assert response.request == request
-        closed_page = request.frame.page
+        main_frame = request.frame
+        closed_page = main_frame.page
         assert closed_page.is_closed()
-        assert closed_page.main_frame == request.frame
+        assert closed_page.main_frame == main_frame
         assert closed_page.context == page.context
-        del request, redirect, response, closed_page
+        assert all(
+            child.parent_frame == main_frame for child in main_frame.child_frames
+        )
+        del request, redirect, response, main_frame, closed_page
+        # A locator is not in the tree of the objects. It gives its page too.
+        assert locator.page.is_closed()
+        assert locator.page.context == page.context
+        del locator
         assert _not_free(refs) == []
 
         # The objects of a Playwright that stops are free too, closed or not.

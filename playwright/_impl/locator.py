@@ -47,7 +47,6 @@ from playwright._impl._api_structures import (
     FloatRect,
     Position,
 )
-from playwright._impl._back_links import back_links
 from playwright._impl.channel_owner import ApiCallOptions, ApiZone, api_call
 from playwright._impl.disposable import DisposableStub
 from playwright._impl.errors import Error
@@ -87,8 +86,6 @@ MouseButton = Literal["left", "middle", "right"]
 ANY_FRAME_SELECTOR = "internal:control=any-frame"
 
 
-# Python: the locator works for its frame; see back_links() in _back_links.py.
-@back_links("_frame")
 class Locator:
     def __init__(
         self,
@@ -1008,8 +1005,6 @@ class Locator:
         return self.__repr__()
 
 
-# Python: the locator works for its frame; see back_links() in _back_links.py.
-@back_links("_frame")
 class FrameLocator:
     def __init__(self, frame: "Frame", selector: str) -> None:
         self._frame = frame
