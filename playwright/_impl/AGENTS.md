@@ -536,3 +536,111 @@ The sync API is not a port. It runs on greenlets, in
   (`wait_for_response()`): an `async def` wrapper would call the predicate in a task.
 - Test with `_dispatcher_fiber`, not with a flag: `if route._dispatcher_fiber:`.
 - The async API is the port; the sync branch is always the `# Python:` marked one.
+
+## 14. Reference cycles
+
+Python frees an object when its reference count is zero. An object in a reference cycle
+waits for the cyclic garbage collector, and an old object can wait for a long time. In
+JavaScript a cycle costs nothing, so the upstream objects refer to each other freely.
+
+The port keeps those lines, and the client breaks the cycles when an object is disposed
+or an error is raised. `test_should_free_objects_without_the_cyclic_garbage_collector`
+in `tests/async/python/test_asyncio.py` runs with the collector off. It fails when an
+object of a closed page or of a stopped Playwright is not free, and it names the field
+that refers to the object.
+
+### 14.1 Links between objects
+
+The rule is containment, and the server decides it. The dispatchers are a tree. Each
+dispatcher class in `.upstream/packages/playwright-core/src/server/dispatchers/` names
+its parent as the last type argument of `Dispatcher<...>`:
+
+```ts
+export class FrameDispatcher extends Dispatcher<Frame, channels.FrameChannel, BrowserContextDispatcher | PageDispatcher>
+```
+
+So a context or a page has the frame. The server sends the parent of each object when
+it creates the object (`__create__`), and again when the parent changes (`__adopt__`).
+`ChannelOwner._parent` records it, so the client has the same tree:
+
+```
+Root
+├─ Playwright
+├─ LocalUtils ── JsonPipe
+├─ APIRequestContext ── Tracing
+└─ BrowserType ── Browser ── BrowserContext
+                   BrowserContext ── Page, Worker, Tracing, Debugger, APIRequestContext,
+                                     CDPSession, Artifact ── Stream, WritableStream
+                   Page ── Frame ── JSHandle, ElementHandle
+                   Page ── Worker, Dialog, WebSocket, WebSocketRoute, BindingCall
+                   Page ── Request ── Response, Route
+```
+
+- A link from an object to an object inside it is a **forward link**, and it stays
+  strong: `BrowserContext._pages`, `Page._frames`, `Request._response`.
+- Every other link from a `ChannelOwner` to a `ChannelOwner` is weak after the object
+  that has the field is disposed:
+  - a link to its parent, or to an object above its parent: `Page._browser_context`,
+    `Frame._page`, `Response._request`;
+  - a link to an object next to it: `Request._redirected_from` and `_redirected_to`,
+    `Frame._parent_frame` and `_child_frames`, `Playwright.chromium` and
+    `BrowserType._playwright`;
+  - a link to an object of another connection: `Browser._browser_type` after
+    `connect()`.
+
+No class names these links. `ChannelOwner._dispose()` reads the fields of the object,
+and it finds each link and its direction from the parents of the target
+(`dispose_links()` in `_back_links.py`). So a new field of a `ChannelOwner` needs no
+step at a roll. `Connection.close()` disposes all the objects.
+
+A **helper** is an object that a `ChannelOwner` creates for itself and keeps in a
+field: `Page.keyboard`, `BrowserContext.clock`. It is not a `ChannelOwner`, so it is
+not in the tree and it is never disposed. The `back_links()` decorator names its field
+that refers to the object that has it. That field is weak from the start.
+
+```python
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
+class Keyboard:
+```
+
+In the tree, a helper is where the object that has it is. So `Page.keyboard` is a
+forward link, and `APIRequestContext._request`, a link to the helper of the
+`Playwright` object, is weak after the context is disposed.
+
+An object that is not a `ChannelOwner` and that no object keeps in a field (a
+`Locator`, a `ConsoleMessage`, a `Download`) gets no decorator. Nothing refers to it,
+so its links are not part of a cycle, and they stay strong.
+
+A weak link whose target is gone raises `TargetClosedError`. The user code does not see
+that: the API object of an object keeps the objects that its weak links lead to, and
+so does a listener of the object that is still running when the object is disposed.
+
+At a roll, when a new class is not a `ChannelOwner` and a `ChannelOwner` keeps it in a
+field, give it the decorator. Do not change the lines that read and write the field.
+
+### 14.2 Listeners and functions
+
+- An object has its listeners. A listener that an object adds to itself must not refer
+  to the object: `self.once(event, weak_listener(self, lambda self, arg: ...))`.
+- A function must not refer to itself, as a JS listener does to remove itself. Keep
+  the function in a list while it is registered (`wait_for_event()` in `waiter.py`).
+
+### 14.3 Errors
+
+The traceback of an error has the frame that raised it, and that frame refers to the
+frames of its callers, with the locals of the user code. So an error that an object
+keeps must not get a new traceback, and a frame must not keep the error that it raises.
+
+- An error that an object keeps (a future, a waiter, the connection) is raised as a
+  copy: `raise copy_error(self._closed_error)`.
+- A function that raises an error from a parameter or a local drops the name:
+  `try: raise error` / `finally: del error`.
+- A function that awaits a future from a parameter or a local drops the name in a
+  `finally`, when the future can fail (`_mapped()` in `channel_owner.py`).
+
+### 14.4 What is not covered
+
+- A listener, a route handler or a binding of the user code that uses its page. The
+  page has the handler, so that is a cycle that the user code makes.
+- A route handler that never settles its route.

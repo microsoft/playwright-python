@@ -53,6 +53,7 @@ from playwright._impl._api_structures import (
     SecurityDetails,
     SetCookieParam,
 )
+from playwright._impl._back_links import back_links
 from playwright._impl._greenlets import (
     RouteGreenlet,
     WebSocketRouteGreenlet,
@@ -842,6 +843,8 @@ class WebSocketRoute(ChannelOwner):
             pass
 
 
+# Python: the route has this object; see back_links() in _back_links.py.
+@back_links("_route")
 class _WebSocketRouteServer:
     """Python: the object literal of WebSocketRoute._server.
 

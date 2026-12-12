@@ -22,12 +22,15 @@ playwright/_impl/_api_structures.py.
 from typing import TYPE_CHECKING, Any, List, Optional, cast
 
 from playwright._impl._api_structures import WebMCPTool
+from playwright._impl._back_links import back_links
 from playwright._impl.js_handle import parse_result, serialize_argument
 
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.frame import Frame
 
 
+# Python: the frame has this object; see back_links() in _back_links.py.
+@back_links("_frame")
 class WebMCP:
     def __init__(self, frame: "Frame") -> None:
         self._frame = frame

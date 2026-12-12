@@ -34,6 +34,7 @@ from typing import (
     cast,
 )
 
+from playwright._impl._back_links import listener_is_suspended
 from playwright._impl._greenlets import EventGreenlet
 from playwright._impl._protocol_check import check_message
 from playwright._impl._protocol_check import is_enabled as is_protocol_check_enabled
@@ -59,7 +60,7 @@ from playwright._impl.protocol.validator import (
 from playwright._impl.timeout_settings import NO_TIMEOUT
 from playwright._impl.utils.debug import is_under_test
 from playwright._impl.utils.debug_logger import debug_logger
-from playwright._impl.utils.stack_trace import rewrite_error_message
+from playwright._impl.utils.stack_trace import copy_error, rewrite_error_message
 from playwright._impl.utils.tasks import completed, fire_and_forget
 from playwright._impl.utils.zones import empty_zone
 
@@ -210,7 +211,8 @@ class Connection(EventEmitter):
         if method == "__waitInfo__" and (self._closed_error or object._was_collected):
             return completed(None)
         if self._closed_error:
-            raise self._closed_error
+            # Python: the connection keeps the error; see copy_error().
+            raise copy_error(self._closed_error)
         if object._was_collected:
             raise Error(
                 "The object has been collected to prevent unbounded heap growth."
@@ -220,7 +222,11 @@ class Connection(EventEmitter):
         if self._error and method != "__waitInfo__":
             error = self._error
             self._error = None
-            raise error
+            try:
+                raise error
+            finally:
+                # The traceback of the error has this frame.
+                del error
 
         # Python: there is no AbortSignal; see the cancellation below.
 
@@ -376,16 +382,36 @@ class Connection(EventEmitter):
         # resumes when the sync call completes.
         channel = cast(Any, object._channel)
         for listener in channel.raw_listeners(method):
-            EventGreenlet(channel._call_handler).switch(method, listener, (params,))
+            listener_greenlet = EventGreenlet(channel._call_handler)
+            listener_greenlet.switch(method, listener, (params,))
+            if not listener_greenlet.dead:
+                # The listener waits in a sync call. When the object is disposed
+                # before it returns, it still reads the weak links of the object;
+                # see _back_links.py.
+                listener_is_suspended(channel, listener_greenlet)
 
     def close(self, cause: Optional[str] = None) -> None:
         if self._closed_error:
             return
         self._closed_error = TargetClosedError(cause)
         for callback in self._callbacks.values():
-            callback.reject(self._closed_error)
+            # Python: the connection keeps the error; see copy_error().
+            callback.reject(copy_error(self._closed_error))
         self._callbacks.clear()
         self.emit("close")
+        # Python: the objects of a closed connection get no more messages, and
+        # "close" was the last event of the connection. Dispose the objects, so
+        # that reference counting frees them (see _back_links.py), and drop what
+        # refers back to this connection or to its objects: the listeners, the
+        # transport, the factories, the root object and its own LocalUtils (a
+        # remote connection has the LocalUtils of its parent, and keeps it).
+        self._root_object._dispose(None)
+        self.remove_all_listeners()
+        self.onmessage = lambda message: None
+        self._object_factories = {}
+        del self._root_object
+        if self._local_utils and self._local_utils._connection is self:
+            self._local_utils = None
 
     def _validator_from_wire_context(self) -> ValidatorContext:
         return ValidatorContext(

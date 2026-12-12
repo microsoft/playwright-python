@@ -216,7 +216,14 @@ class JsonPipeTransport:
 
     def on_close(self, callback: Callable[[Optional[str]], None]) -> None:
         assert self._pipe  # this._pipe!
-        self._pipe.onClosed(lambda event: callback(event["reason"]))
+
+        def closed(event: Any) -> None:
+            callback(event["reason"])
+            # Python: the pipe has the listeners of this transport, which refer to
+            # the transport: a reference cycle. A closed pipe is not used again.
+            self._pipe = None
+
+        self._pipe.onClosed(closed)
 
     def close(self) -> Awaitable[None]:
         # Python: not an async def, so that the message goes out at once.
@@ -228,6 +235,8 @@ class JsonPipeTransport:
                 await awaitable
             except Exception:
                 pass
+            # Python: see on_close().
+            self._pipe = None
 
         return ignore_errors()
 
@@ -247,6 +256,11 @@ async def race_against_deadline(
     # Note: not including "await" here truncates the async stack inside cb(), so always include it.
     done, _ = await asyncio.wait({task}, timeout=timeout)
     if task in done:
-        return {"result": await task, "timedOut": False}
+        try:
+            return {"result": await task, "timedOut": False}
+        finally:
+            # Python: a task that failed keeps its error, and the traceback of the
+            # error has this frame: a reference cycle.
+            del task, done
     task.add_done_callback(lambda f: f.cancelled() or f.exception())
     return {"timedOut": True}

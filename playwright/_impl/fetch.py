@@ -63,6 +63,7 @@ from playwright._impl._api_structures import (
     SetCookieParam,
     StorageState,
 )
+from playwright._impl._back_links import back_links
 from playwright._impl._form_data import FormData
 from playwright._impl.channel_owner import (
     ApiCallOptions,
@@ -97,6 +98,8 @@ MultipartType = Union[
 ]
 
 
+# Python: the Playwright object has this object; see back_links() in _back_links.py.
+@back_links("_playwright")
 class APIRequest:
     def __init__(self, playwright: "Playwright") -> None:
         self._playwright = playwright

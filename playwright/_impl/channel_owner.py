@@ -37,6 +37,7 @@ from typing import (
     cast,
 )
 
+from playwright._impl._back_links import dispose_links, install_channel_owner
 from playwright._impl.client_stack_trace import capture_library_stack_trace
 from playwright._impl.errors import Error, patch_error_message
 from playwright._impl.event_emitter import EventEmitter
@@ -296,6 +297,10 @@ class ChannelOwner(EventEmitter):
             object._dispose(reason)
         self._objects.clear()
 
+        # Python: the links that lead out of this object become weak, so that
+        # reference counting frees it; see _back_links.py.
+        dispose_links(self)
+
     def _debug_scope_state(self) -> Any:
         return {
             "_guid": self._guid,
@@ -405,9 +410,19 @@ class ChannelOwner(EventEmitter):
         return f"<{type(self).__name__} type={self._type} guid={self._guid}>"
 
 
+# Python: marks the classes for _back_links.py, which makes the links of a
+# disposed object weak, so that reference counting frees it.
+install_channel_owner(ChannelOwner, Channel)
+
+
 async def _mapped(awaitable: Awaitable[Any], mapper: Callable[[Any], Any]) -> Any:
     # Python: the result of a channel call, mapped by the generated channel method.
-    return mapper(await awaitable)
+    try:
+        return mapper(await awaitable)
+    finally:
+        # Python: when the awaitable is a future that failed, it holds the error,
+        # and the traceback of the error has this frame: a reference cycle.
+        del awaitable
 
 
 def api_call(

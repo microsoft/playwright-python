@@ -50,6 +50,7 @@ from playwright._impl._api_structures import (
     StorageState,
     ViewportSize,
 )
+from playwright._impl._back_links import weak_listener
 from playwright._impl.artifact import Artifact
 from playwright._impl.browser_context import (
     BrowserContext,
@@ -108,9 +109,13 @@ class Browser(ChannelOwner):
         )
         self._channel.onClose(lambda: self._did_close())
         self._closed_promise = self._loop.create_future()
+        # Python: weak_listener(). The browser has this listener, so a listener that
+        # refers to the browser is a reference cycle.
         self.once(
             Events.Browser.Disconnected,
-            lambda browser: self._closed_promise.set_result(None),
+            weak_listener(
+                self, lambda self, browser: self._closed_promise.set_result(None)
+            ),
         )
 
     @property

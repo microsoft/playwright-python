@@ -47,4 +47,9 @@ def _record_soft_or_raise(error: AssertionError, is_soft: bool) -> None:
             )
         _soft_errors.append(error)
         return
-    raise error
+    try:
+        raise error
+    finally:
+        # The traceback of the error has this frame. With the error in the frame,
+        # that is a reference cycle, which keeps the frames of the callers.
+        del error
