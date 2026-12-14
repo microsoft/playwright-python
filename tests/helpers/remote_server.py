@@ -210,6 +210,7 @@ class RemoteServer:
         start_stop_and_run_http: bool = False,
         shared_browser: bool = False,
         artifacts_dir: Optional[Union[str, Path]] = None,
+        env: Optional[Dict[str, Optional[str]]] = None,
     ) -> None:
         node, cli = compute_driver_executable()
         launch_options: Dict[str, Any] = {
@@ -235,7 +236,7 @@ class RemoteServer:
         }
         self._process = ChildProcess(
             [node, str(_IMPL_SCRIPT), json.dumps(options)],
-            env={"NODE_OPTIONS": os.environ.get("NODE_OPTIONS")},
+            env={"NODE_OPTIONS": os.environ.get("NODE_OPTIONS"), **(env or {})},
         )
         self.ws_endpoint = self.out("wsEndpoint")
 
@@ -298,6 +299,7 @@ class RemoteServerStarter:
                 self._browser_name,
                 {**self._launch_arguments, **(launch_options or {})},
                 artifacts_dir=artifacts_dir,
+                env=env,
                 **options,
             )
         else:

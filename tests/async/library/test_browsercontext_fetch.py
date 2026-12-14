@@ -41,7 +41,7 @@ from playwright.async_api import (
     expect,
 )
 from tests.helpers.multipart import MultipartPart, parse_multipart
-from tests.helpers.remote_server import RunServer
+from tests.helpers.remote_server import RemoteServer
 from tests.helpers.resolving_proxy import ResolvingProxy
 from tests.server import (
     HTTPServer,
@@ -596,7 +596,10 @@ async def test_FE_111_should_preserve_cookie_order_from_set_cookie_header(
 
 
 async def test_FE_190_should_read_expires_date_without_a_time_zone_as_utc(
-    browser_type: BrowserType, server: Server
+    browser_type: BrowserType,
+    browser_name: str,
+    launch_arguments: Dict[str, Any],
+    server: Server,
 ) -> None:
     tomorrow = (datetime.now(timezone.utc) + timedelta(days=1)).replace(microsecond=0)
     utc_date = format_datetime(tomorrow, usegmt=True)
@@ -610,7 +613,9 @@ async def test_FE_190_should_read_expires_date_without_a_time_zone_as_utc(
         ],
     )
     # The server must not be in UTC, otherwise the local time is the same as UTC.
-    remote_server = RunServer(env={"TZ": "Asia/Kolkata"})
+    remote_server = RemoteServer(
+        browser_name, launch_arguments, env={"TZ": "Asia/Kolkata"}
+    )
     try:
         browser = await browser_type.connect(remote_server.ws_endpoint)
         context = await browser.new_context()
@@ -623,6 +628,21 @@ async def test_FE_190_should_read_expires_date_without_a_time_zone_as_utc(
         await browser.close()
     finally:
         remote_server.close()
+
+
+async def test_FE_192_should_send_browser_context_cookies_with_longer_paths_first(
+    page: Page, server: Server
+) -> None:
+    set_cookie_route(
+        server,
+        "/setcookie.html",
+        ["sid=site; path=/", "sid=input; path=/input", "theme=dark; path=/"],
+    )
+    await page.goto(server.PREFIX + "/setcookie.html")
+    with server.expect_request("/input/button.html") as request_info:
+        await page.request.get(server.PREFIX + "/input/button.html")
+    request = request_info.value
+    assert request.getHeader("cookie") == "sid=input; sid=site; theme=dark"
 
 
 async def test_FE_112_should_support_cookie_with_empty_value(
