@@ -126,7 +126,7 @@ async def test_FE_055_add_cookies_should_add_cookies_to_the_cookie_jar(
     )
     with server.expect_request("/input/button.html") as server_request_info:
         await request.get(f"{server.PREFIX}/input/button.html")
-    assert server_request_info.value.getHeader("cookie") == "a=b; c=d"
+    assert server_request_info.value.getHeader("cookie") == "c=d; a=b"
     state = await request.storage_state()
     assert state["cookies"] == [
         {
@@ -400,6 +400,29 @@ async def test_FE_066_should_filter_outgoing_cookies_by_path(
     with server.expect_request("/input/button.html") as server_request_info:
         await request.get(f"{server.PREFIX}/input/button.html")
     assert server_request_info.value.getHeader("cookie") == "b=v; c=v"
+
+
+async def test_FE_191_should_send_cookies_with_longer_paths_first(
+    request_context: APIRequestContext, server: Server
+) -> None:
+    request = request_context
+    set_cookie_route(
+        server,
+        "/setcookie.html",
+        lambda: [
+            "sid=site; path=/",
+            "sid=input; path=/input",
+            "theme=dark; path=/",
+            "sid=subfolder; path=/input/subfolder",
+        ],
+    )
+    await request.get(f"{server.PREFIX}/setcookie.html")
+    with server.expect_request("/input/subfolder/page.html") as server_request_info:
+        await request.get(f"{server.PREFIX}/input/subfolder/page.html")
+    assert (
+        server_request_info.value.getHeader("cookie")
+        == "sid=subfolder; sid=input; sid=site; theme=dark"
+    )
 
 
 async def test_FE_067_should_filter_outgoing_cookies_by_domain(
@@ -887,7 +910,7 @@ async def test_FE_085_should_send_cookies_from_storage_state(
         await request.get(
             f"http://www.a.b.one.com:{server.PORT}/first/second/third/not_found.html"
         )
-    assert server_request_info.value.getHeader("cookie") == "c=d; e=f"
+    assert server_request_info.value.getHeader("cookie") == "e=f; c=d"
     await request.dispose()
 
 
