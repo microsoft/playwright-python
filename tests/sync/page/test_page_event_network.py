@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional, Union
 
 import pytest
 
+from playwright._impl._greenlets import wait_for_future
 from playwright.sync_api import Error, Page, Request, Response
 from tests.server import Server, TestServerRequest, reactor
 
@@ -261,3 +262,24 @@ def test_NE_143_should_resolve_responses_after_a_same_process_navigation(
     assert error_text in (streaming_response.request.failure or "")
     # the partial body should not be available anymore.
     assert "navigated away" in streaming_error.message
+
+
+def test_NE_147_should_close_web_socket_when_the_page_navigates(
+    page: Page, server: Server
+) -> None:
+    page.goto(server.EMPTY_PAGE)
+    socket_promise = server.wait_for_web_socket()
+    with page.expect_websocket() as web_socket_info:
+        page.evaluate(
+            """host => {
+      window.ws = new WebSocket('ws://' + host + '/ws');
+    }""",
+            server.HOST,
+        )
+        wait_for_future(page._loop, page._dispatcher_fiber, socket_promise)
+        socket_promise.result()
+    web_socket = web_socket_info.value
+    assert web_socket.is_closed() is False
+    with web_socket.expect_event("close"):
+        page.goto(server.PREFIX + "/title.html")
+    assert web_socket.is_closed() is True

@@ -260,3 +260,46 @@ def test_MO_023_should_work_when_the_event_is_canceled(
     page.wait_for_function("!!window['lastEvent']")
     # Ensure that it did not.
     assert page.evaluate("window.scrollY") == 0
+
+
+def test_MO_024_should_scroll_the_element_that_was_just_added_under_the_mouse(
+    page: Page, utils: Utils
+) -> None:
+    page.set_content(
+        """
+    <style>body { margin: 0 }</style>
+    <div style="height: 5000px;"></div>
+  """
+    )
+    page.mouse.move(50, 60)
+
+    # The wheel must not act on the layout from before the change. This depends
+    # on timing, so do it a number of times, each time with a new element.
+    for _ in range(5):
+        # Change the layout immediately after a frame, so that the page does not
+        # paint the change for some time.
+        utils.rafraf(page)
+        page.evaluate(
+            """() => {
+      document.querySelector('#scroller')?.remove();
+      const scroller = document.createElement('div');
+      scroller.id = 'scroller';
+      scroller.style.cssText = 'position: fixed; left: 0; top: 0; width: 300px; height: 300px; overflow: auto;';
+      scroller.innerHTML = '<div style="height: 3000px;"></div>';
+      document.body.appendChild(scroller);
+    }"""
+        )
+        page.mouse.wheel(0, 100)
+        # Python: poll the value, as expect.poll() does upstream.
+        deadline = time.monotonic() + 5
+        while True:
+            result = page.evaluate(
+                """() => ({
+      scroller: document.querySelector('#scroller').scrollTop,
+      page: window.scrollY,
+    })"""
+            )
+            if result == {"scroller": 100, "page": 0} or time.monotonic() >= deadline:
+                break
+            page.wait_for_timeout(100)
+        assert result == {"scroller": 100, "page": 0}

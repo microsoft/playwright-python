@@ -39,6 +39,7 @@ from typing import (
     Literal,
     Optional,
     Set,
+    Tuple,
     TypedDict,
     Union,
     cast,
@@ -448,7 +449,7 @@ class Route(ChannelOwner):
     ) -> None:
         super().__init__(parent, type, guid, initializer)
         self._handling_promise: Optional[ManualPromise[bool]] = None
-        self._did_throw: bool = False
+        self._did_throw_promise: Optional[ManualPromise[None]] = None
 
     @property
     def request(self) -> Request:
@@ -460,11 +461,10 @@ class Route(ChannelOwner):
         # does not have a Page initialized just yet.
         return await self.request._target_closed_scope().safe_race(promise)
 
-    def _start_handling(self) -> "ManualPromise[bool]":
-        # Python: not an async def, so that the handling promise is set before the
-        # handler runs, as the synchronous part of the JS async function does.
+    def _start_handling(self) -> Tuple[ManualPromise[bool], ManualPromise[None]]:
         self._handling_promise = ManualPromise()
-        return self._handling_promise
+        self._did_throw_promise = ManualPromise()
+        return self._handling_promise, self._did_throw_promise
 
     async def fallback(
         self,
@@ -549,11 +549,12 @@ class Route(ChannelOwner):
 
     async def _handle_route(self, callback: Callable[[], Awaitable[None]]) -> None:
         self._check_not_handled()
+        did_throw_promise = cast(ManualPromise[None], self._did_throw_promise)
         try:
             await callback()
             self._report_handled(True)
         except Exception as e:
-            self._did_throw = True
+            did_throw_promise.resolve()
             raise e
 
     async def _inner_fulfill(
@@ -657,6 +658,7 @@ class Route(ChannelOwner):
     def _report_handled(self, done: bool) -> None:
         chain = cast(ManualPromise[bool], self._handling_promise)
         self._handling_promise = None
+        self._did_throw_promise = None
         chain.resolve(done)
 
     async def _inner_continue(self, is_fallback: bool) -> None:
@@ -1219,13 +1221,6 @@ def validate_headers(headers: Headers) -> None:
             )
 
 
-class _HandlerInvocation:
-    # Python: a class for the { complete, route } object type.
-    def __init__(self, complete: "ManualPromise[None]", route: Route) -> None:
-        self.complete = complete
-        self.route = route
-
-
 # Python: Number.MAX_SAFE_INTEGER.
 MAX_SAFE_INTEGER = 2**53 - 1
 
@@ -1240,7 +1235,7 @@ class RouteHandler:
     ) -> None:
         self.handled_count = 0
         self._ignore_exception: bool = False
-        self._active_invocations: Set[_HandlerInvocation] = set()
+        self._active_invocations: Set[ManualPromise[None]] = set()
         self._saved_zone: Zone
 
         self._base_url = base_url
@@ -1283,11 +1278,13 @@ class RouteHandler:
         return await self._saved_zone.run_async(lambda: self._handle_impl(route, owner))
 
     async def _handle_impl(self, route: Route, owner: EventEmitter) -> bool:
-        handler_invocation = _HandlerInvocation(ManualPromise(), route)
-        self._active_invocations.add(handler_invocation)
-        handled_promise = route._start_handling()
+        handled_promise, did_throw_promise = route._start_handling()
+        complete: ManualPromise[None] = ManualPromise()
+        self._active_invocations.add(complete)
         try:
-            return await self._handle_internal(route, handled_promise)
+            return await self._handle_internal(
+                route, handled_promise, did_throw_promise, complete
+            )
         except Exception as e:
             # If the handler was stopped (without waiting for completion), we ignore all exceptions.
             if self._ignore_exception:
@@ -1315,8 +1312,8 @@ class RouteHandler:
                 pass
             return True
         finally:
-            handler_invocation.complete.resolve()
-            self._active_invocations.discard(handler_invocation)
+            complete.resolve()
+            self._active_invocations.discard(complete)
 
     def stop(self, behavior: Literal["wait", "ignoreErrors"]) -> Awaitable[None]:
         # Python: a plain def. The flag is set at the call, as the JS async function
@@ -1329,10 +1326,7 @@ class RouteHandler:
             self._ignore_exception = True
             return completed(None)
         else:
-            promises = []
-            for activation in self._active_invocations:
-                if not activation.route._did_throw:
-                    promises.append(activation.complete)
+            promises = list(self._active_invocations)
 
             async def wait() -> None:
                 await asyncio.gather(*promises)
@@ -1340,25 +1334,44 @@ class RouteHandler:
             return wait()
 
     async def _handle_internal(
-        self, route: Route, handled_promise: Awaitable[bool]
+        self,
+        route: Route,
+        handled_promise: Awaitable[bool],
+        did_throw_promise: Awaitable[None],
+        complete: ManualPromise[None],
     ) -> bool:
         self.handled_count += 1
         # Extract handler into a variable to avoid [RouteHandler.handler] in the stack.
         handler = self.handler
+
         # Python: under the sync API the handler may block in a sync call, so it
         # runs in its own greenlet, as an event listener does. The handler may
         # return an awaitable, as a JS handler returns a promise (an internal
         # handler does, the HAR router); Promise.all() takes a value too.
-        if route._dispatcher_fiber:
-            result = await run_in_greenlet(
-                RouteGreenlet, lambda: handler(route, route.request)
-            )
-        else:
-            result = handler(route, route.request)
-        if inspect.isawaitable(result):
-            handled, _ = await asyncio.gather(handled_promise, result)
-        else:
-            handled = await handled_promise
+        async def run_handler() -> None:
+            if route._dispatcher_fiber:
+                result = await run_in_greenlet(
+                    RouteGreenlet, lambda: handler(route, route.request)
+                )
+            else:
+                result = handler(route, route.request)
+            if inspect.isawaitable(result):
+                await result
+
+        handler_promise = asyncio.ensure_future(run_handler())
+
+        # unroute_all(behavior="wait") does not wait for a handler that has returned after its route call failed,
+        # because such a handler usually does not complete the request. The handler can still complete it later.
+        # Python: a future callback does not retain a pending task after a
+        # successful route, whose did_throw_promise never resolves.
+        def complete_after_failure(future: "asyncio.Future[Tuple[None, None]]") -> None:
+            if not future.cancelled() and future.exception() is None:
+                complete.resolve()
+
+        asyncio.gather(handler_promise, did_throw_promise).add_done_callback(
+            complete_after_failure
+        )
+        handled, _ = await asyncio.gather(handled_promise, handler_promise)
         return handled
 
     def will_expire(self) -> bool:

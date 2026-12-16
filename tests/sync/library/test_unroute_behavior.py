@@ -16,11 +16,14 @@
 
 import asyncio
 import re
+from pathlib import Path
 from typing import Any, Awaitable, Callable, List, TypeVar
+
+from greenlet import greenlet
 
 from playwright._impl._greenlets import wait_for_future
 from playwright.sync_api import BrowserContext, Error, Page, Route
-from tests.server import Server
+from tests.server import Server, TestServerRequest
 from tests.utils import must
 
 T = TypeVar("T")
@@ -501,3 +504,120 @@ def test_RO_201_should_not_continue_requests_in_flight_context(
         unroute,
     )
     assert bodies == ["mocked", "mocked"]
+
+
+def test_RO_207_context_unroute_all_should_not_wait_for_a_handler_that_caught_a_failed_route_call(
+    page: Page,
+    context: BrowserContext,
+    server: Server,
+    sync_gather: Callable[..., List[Any]],
+) -> None:
+    route_started: asyncio.Future[None] = asyncio.Future()
+    fail_route: asyncio.Future[None] = asyncio.Future()
+    error = None
+
+    def handler(route: Route) -> None:
+        nonlocal error
+        resolve(route_started, None)
+        wait_for(page, fail_route)
+        try:
+            route.continue_(url="file:///unroute-test")
+        except Error as e:
+            error = e
+
+    context.route("**/*", handler)
+    # Python: start the dropped navigation in its own greenlet.
+    navigation = greenlet(
+        ignore_error(lambda: page.goto(server.EMPTY_PAGE)),
+        parent=page._dispatcher_fiber,
+    )
+    page._loop.call_soon(navigation.switch)
+    wait_for(page, route_started)
+    sync_gather(
+        lambda: context.unroute_all(behavior="wait"),
+        lambda: fail_route.set_result(None),
+    )
+    assert error
+    assert "New URL must have same protocol" in error.message
+
+
+def test_RO_208_page_unroute_all_should_wait_for_a_handler_that_completes_the_request_after_a_failed_route_call(
+    page: Page,
+    server: Server,
+    tmp_path: Path,
+    sync_gather: Callable[..., List[Any]],
+) -> None:
+    route_started: asyncio.Future[None] = asyncio.Future()
+    fail_route: asyncio.Future[None] = asyncio.Future()
+
+    def handler(route: Route) -> None:
+        resolve(route_started, None)
+        wait_for(page, fail_route)
+        try:
+            route.fulfill(path=tmp_path / "missing.html")
+        except FileNotFoundError:
+            response = route.fetch()
+            route.fulfill(response=response, body="mocked")
+
+    page.route("**/empty.html", handler)
+
+    def unroute() -> None:
+        wait_for(page, route_started)
+        sync_gather(
+            lambda: page.unroute_all(behavior="wait"),
+            lambda: fail_route.set_result(None),
+        )
+
+    response, _ = sync_gather(lambda: page.goto(server.EMPTY_PAGE), unroute)
+    assert must(response).text() == "mocked"
+
+
+def test_RO_209_page_unroute_all_should_wait_for_the_abort_of_a_request_whose_handler_failed(
+    page: Page,
+    server: Server,
+    tmp_path: Path,
+    sync_gather: Callable[..., List[Any]],
+) -> None:
+    reached_server = False
+
+    def blocked(request: TestServerRequest) -> None:
+        nonlocal reached_server
+        reached_server = True
+        request.write(b"from server")
+        request.finish()
+
+    server.set_route("/blocked", blocked)
+    errors: List[Exception] = []
+    page.on("error", errors.append)
+    route_started: asyncio.Future[None] = asyncio.Future()
+    fail_route: asyncio.Future[None] = asyncio.Future()
+
+    def serve_file(route: Route) -> None:
+        route.fulfill(path=tmp_path / "missing.html")
+
+    def handler(route: Route) -> None:
+        resolve(route_started, None)
+        wait_for(page, fail_route)
+        serve_file(route)
+
+    page.route("**/blocked", handler)
+    page.goto(server.EMPTY_PAGE)
+
+    def unroute() -> None:
+        wait_for(page, route_started)
+        sync_gather(
+            lambda: page.unroute_all(behavior="wait"),
+            lambda: fail_route.set_result(None),
+        )
+
+    result, _ = sync_gather(
+        lambda: page.evaluate(
+            "() => fetch('/blocked').then(() => 'fetched', () => 'failed')"
+        ),
+        unroute,
+    )
+    assert result == "failed"
+    # Python: a missing local file raises FileNotFoundError, Node's ENOENT.
+    assert len(errors) == 1
+    assert isinstance(errors[0], FileNotFoundError)
+    assert reached_server is False

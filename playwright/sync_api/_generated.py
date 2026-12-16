@@ -4140,6 +4140,9 @@ class BrowserType(SyncBase):
         slow_mo: typing.Optional[float] = None,
         timeout: typing.Optional[typing.Union[float, datetime.timedelta]] = None,
         traces_dir: typing.Optional[typing.Union[str, pathlib.Path]] = None,
+        webkit_settings: typing.Optional[
+            typing.Dict[str, typing.Union[str, float, bool]]
+        ] = None,
     ) -> "Browser":
         """BrowserType.launch
 
@@ -4229,6 +4232,11 @@ class BrowserType(SyncBase):
             to disable timeout.
         traces_dir : Union[pathlib.Path, str, None]
             If specified, traces are saved into this directory.
+        webkit_settings : Union[Dict[str, Union[bool, float, str]], None]
+            Sets the initial preferences for the launched WebKit browser on macOS, Linux, and Windows.  Use WebKit preference
+            names with the exact capitalization and values of the types that WebKit expects.  These preferences apply to all
+            contexts in the browser.  The available preferences and their effects depend on the platform and WebKit version.
+            WebKit or Playwright can override them during page initialization.
 
         Returns
         -------
@@ -4255,6 +4263,7 @@ class BrowserType(SyncBase):
                     slow_mo=slow_mo,
                     timeout=to_milliseconds(timeout),
                     traces_dir=traces_dir,
+                    webkit_settings=mapping.to_impl(webkit_settings),
                 )
             )
         )
@@ -4326,6 +4335,9 @@ class BrowserType(SyncBase):
         traces_dir: typing.Optional[typing.Union[str, pathlib.Path]] = None,
         user_agent: typing.Optional[str] = None,
         viewport: typing.Optional[ViewportSize] = None,
+        webkit_settings: typing.Optional[
+            typing.Dict[str, typing.Union[str, float, bool]]
+        ] = None,
     ) -> "BrowserContext":
         """BrowserType.launch_persistent_context
 
@@ -4538,6 +4550,11 @@ class BrowserType(SyncBase):
         viewport : Union[{width: int, height: int}, None]
             Sets a consistent viewport for each page. Defaults to an 1280x720 viewport. `no_viewport` disables the fixed
             viewport. Learn more about [viewport emulation](../emulation.md#viewport).
+        webkit_settings : Union[Dict[str, Union[bool, float, str]], None]
+            Sets the initial preferences for the launched WebKit browser on macOS, Linux, and Windows.  Use WebKit preference
+            names with the exact capitalization and values of the types that WebKit expects.  These preferences apply to all
+            contexts in the browser.  The available preferences and their effects depend on the platform and WebKit version.
+            WebKit or Playwright can override them during page initialization.
 
         Returns
         -------
@@ -4599,6 +4616,7 @@ class BrowserType(SyncBase):
                     traces_dir=traces_dir,
                     user_agent=user_agent,
                     viewport=viewport,
+                    webkit_settings=mapping.to_impl(webkit_settings),
                 )
             )
         )

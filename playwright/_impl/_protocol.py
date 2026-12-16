@@ -1153,6 +1153,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
             "artifactsDir": "string?",
             "chromiumSandbox": "boolean?",
             "firefoxUserPrefs": "json?",
+            "webkitSettings": "json?",
             "cdpPort": "int?",
             "slowMo": "float?",
         },
@@ -1181,6 +1182,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
             "artifactsDir": "string?",
             "chromiumSandbox": "boolean?",
             "firefoxUserPrefs": "json?",
+            "webkitSettings": "json?",
             "cdpPort": "int?",
             "noDefaultViewport": "boolean?",
             "viewport": {

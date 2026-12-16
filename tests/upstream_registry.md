@@ -36,7 +36,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BC` | BrowserContext | `library/{browsercontext-basic, browsercontext-events, browsercontext-pages, browsercontext-page-event, browsercontext-reuse}` |
 | `BP` | Browsers path | `library/browsers-path` |
 | `BR` | Browser | `library/{browser, browser-server}` |
-| `BT` | BrowserType | `library/{browsertype-basic, browsertype-launch, launcher, browsertype-launch-server, browsertype-connect, browsertype-launch-selenium}` |
+| `BT` | BrowserType | `library/{browsertype-basic, browsertype-launch, launcher, browsertype-launch-server, browsertype-connect, browsertype-launch-selenium}`<br>`library/webkit/launcher` |
 | `BU` | Before unload | `library/beforeunload` |
 | `CA` | Capabilities | `library/{capabilities, modernizr}` |
 | `CC` | Client certificates | `library/client-certificates` |
@@ -311,6 +311,9 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `AR-172` | `library/role-utils.spec.ts` | option and optgroup should use label attribute |
 | `AR-173` | `page/page-aria-snapshot.spec.ts` | should snapshot option and optgroup with label attribute |
 | `AR-174` | `page/page-aria-snapshot-ai.spec.ts` | should shorten links without changing their targets in ai mode |
+| `AR-175` | `page/to-match-aria-snapshot.spec.ts` | should match placeholder |
+| `AR-176` | `page/to-match-aria-snapshot.spec.ts` | should report unknown property |
+| `AR-177` | `library/role-utils.spec.ts` | should fall back to aria-label when aria-labelledby gives only whitespace |
 
 ### AT — Add script and style tags
 
@@ -365,6 +368,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `AU-022` | `library/browsercontext-webauthn.spec.ts` | should reject invalid signCount |
 | `AU-023` | `library/browsercontext-webauthn.spec.ts` | should preserve signCount via the storageState option |
 | `AU-024` | `library/browsercontext-webauthn.spec.ts` | should serialize credentials with toJSON |
+| `AU-025` | `library/browsercontext-credentials.spec.ts` | should work with matching origin on the default https port |
 
 ### AW — Auto-waiting
 
@@ -616,6 +620,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BT-106` | `library/browsertype-launch-server.spec.ts` | launch server › launch-server should exit with an error when startup fails |
 | `BT-107` | `library/browsertype-launch-server.spec.ts` | launch server › should accept only the Host headers from allowedHosts |
 | `BT-108` | `library/browsertype-connect.spec.ts` | run-server should accept only the Host headers from --allowed-hosts |
+| `BT-109` | `library/webkit/launcher.spec.ts` | should {include, skip} links when tabbing on the initial page of a persistent context *(2 copies)* |
+| `BT-110` | `library/webkit/launcher.spec.ts` | should tab through buttons and links when the browser opts in |
 
 ### BU — Before unload
 
@@ -2598,6 +2604,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `EX-327` | `page/matchers.misc.spec.ts` | should outlive frame navigation |
 | `EX-328` | `page/matchers.misc.spec.ts` | should print no-locator-resolved error when locator matcher did not resolve to any element |
 | `EX-329` | `page/expect-to-have-text.spec.ts` | not.toHaveText › should preserve received text when negated normalized matches fail |
+| `EX-330` | `page/expect-misc.spec.ts` | toHaveURL › resolve predicate while the load event is pending |
 
 ### FA — Favicon
 
@@ -3496,6 +3503,9 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `LC-012` | `library/browsercontext-locale.spec.ts` | should send user Accept-Language header |
 | `LC-013` | `library/browsercontext-locale.spec.ts` | should send Accept-Language header on WebSocket handshake |
 | `LC-014` | `library/browsercontext-locale.spec.ts` | should send Accept-Language header on WebSocket handshake from a worker |
+| `LC-015` | `library/browsercontext-locale.spec.ts` | should send the same Accept-Language header as the stock browser for {en-US, en-GB, de-CH, fr-CA, pt-BR, ru-RU, ja-JP, zh-CN, zh-Hans-CN, ar-EG} *(10 copies)* |
+| `LC-016` | `library/browsercontext-locale.spec.ts` | should have the same navigator.language as the stock browser for {en-US, en-GB, de-CH, fr-CA, pt-BR, ru-RU, ja-JP, zh-CN, zh-Hans-CN, ar-EG} *(10 copies)* |
+| `LC-017` | `library/browsercontext-locale.spec.ts` | should have the same default Intl locale as the stock browser for {en-US, en-GB, de-CH, fr-CA, pt-BR, ru-RU, ja-JP, zh-CN, zh-Hans-CN, ar-EG} *(10 copies)* |
 
 ### LE — Leaks
 
@@ -3802,6 +3812,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `MO-021` | `page/wheel.spec.ts` | should set the modifiers |
 | `MO-022` | `page/wheel.spec.ts` | should scroll horizontally |
 | `MO-023` | `page/wheel.spec.ts` | should work when the event is canceled |
+| `MO-024` | `page/wheel.spec.ts` | should scroll the element that was just added under the mouse |
 
 ### NA — Navigation
 
@@ -4059,6 +4070,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `NE-144` | `library/browsercontext-network-event.spec.ts` | should not wait for navigation after background cache revalidation |
 | `NE-145` | `page/page-network-response.spec.ts` | should return source for a module script loaded from cache |
 | `NE-146` | `page/page-network-request.spec.ts` | should report cookie header when a route that does not match is registered |
+| `NE-147` | `page/page-event-network.spec.ts` | should close WebSocket when the page navigates |
 
 ### OO — OOPIF
 
@@ -4594,6 +4606,9 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `RO-204` | `page/page-route.spec.ts` | should not abort the request when the handler fails after it fulfilled the route |
 | `RO-205` | `page/page-route.spec.ts` | should run the next handler when the handler fails after fallback |
 | `RO-206` | `library/browsercontext-route.spec.ts` | should emit error on the context when the context handler fails |
+| `RO-207` | `library/unroute-behavior.spec.ts` | context.unrouteAll should not wait for a handler that caught a failed route call |
+| `RO-208` | `library/unroute-behavior.spec.ts` | page.unrouteAll should wait for a handler that completes the request after a failed route call |
+| `RO-209` | `library/unroute-behavior.spec.ts` | page.unrouteAll should wait for the abort of a request whose handler failed |
 
 ### SC — Screencast
 
@@ -5053,6 +5068,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `SS-096` | `page/page-screenshot.spec.ts` | page screenshot › should not wait for unused font face with failed local() source |
 | `SS-097` | `page/page-screenshot.spec.ts` | page screenshot › should take fullPage screenshots of SVG documents |
 | `SS-098` | `page/page-screenshot.spec.ts` | page screenshot animations › should preserve scroll animation progress during screenshots |
+| `SS-099` | `library/screenshot.spec.ts` | page screenshot › should preserve screenshot dimensions with a zoomed mobile viewport |
+| `SS-100` | `page/page-screenshot.spec.ts` | page screenshot › should round down a fractional clip size |
 
 ### ST — Storage
 
@@ -5310,6 +5327,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `TV-137` | `library/snapshot-renderer.spec.ts` | snapshot renderer neutralizes declarative shadow roots |
 | `TV-138` | `library/snapshot-renderer.spec.ts` | snapshot renderer neutralizes link resource hints |
 | `TV-139` | `library/trace-viewer.spec.ts` | should not render link resource hints |
+| `TV-140` | `library/trace-viewer.spec.ts` | should show CORS failure reasons |
 
 ### TZ — Timezone
 

@@ -279,6 +279,20 @@ def test_SS_009_page_screenshot_should_throw_on_a_negative_clip_size(
 
 
 @pytest.mark.usefixtures("skip_firefox_headed")
+def test_SS_100_page_screenshot_should_round_down_a_fractional_clip_size(
+    page: Page,
+) -> None:
+    page.set_viewport_size({"width": 500, "height": 500})
+    screenshot = decode_image(
+        page.screenshot(clip={"x": 0, "y": 0, "width": 100.6, "height": 50.5})
+    )
+    assert {"width": screenshot.width, "height": screenshot.height} == {
+        "width": 100,
+        "height": 50,
+    }
+
+
+@pytest.mark.usefixtures("skip_firefox_headed")
 def test_SS_010_page_screenshot_should_run_in_parallel(
     page: Page,
     server: Server,
