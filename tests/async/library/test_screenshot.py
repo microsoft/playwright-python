@@ -107,6 +107,26 @@ async def test_SS_069_page_screenshot_should_work_with_a_mobile_viewport(
 
 
 @pytest.mark.usefixtures("skip_firefox_headed")
+async def test_SS_099_page_screenshot_should_preserve_screenshot_dimensions_with_a_zoomed_mobile_viewport(
+    context_factory: ContextFactory, browser_name: str
+) -> None:
+    if browser_name == "firefox":
+        pytest.skip("skipped upstream for firefox")
+
+    context = await context_factory(
+        viewport={"width": 390, "height": 844}, is_mobile=True
+    )
+    page = await context.new_page()
+    await page.set_content(
+        '<meta name="viewport" content="width=device-width"><style>body { margin: 0 }</style><div style="width: 402px; height: 2000px"></div>'
+    )
+    if browser_name == "chromium":
+        await page.wait_for_function("() => window.visualViewport.scale < 1")
+    decoded = decode_image(await page.screenshot())
+    assert {"width": decoded.width, "height": decoded.height} == page.viewport_size
+
+
+@pytest.mark.usefixtures("skip_firefox_headed")
 async def test_SS_070_page_screenshot_should_work_with_a_mobile_viewport_and_clip(
     browser: Browser,
     server: Server,
@@ -121,9 +141,12 @@ async def test_SS_070_page_screenshot_should_work_with_a_mobile_viewport_and_cli
     )
     page = await context.new_page()
     await page.goto(server.PREFIX + "/overflow.html")
+    full_screenshot = decode_image(await page.screenshot())
     screenshot = await page.screenshot(
         clip={"x": 10, "y": 10, "width": 100, "height": 150}
     )
+    cropped = full_screenshot.crop((10, 10, 110, 160))
+    assert decode_image(screenshot).tobytes() == cropped.tobytes()
     assert_to_be_golden(screenshot, "screenshot-mobile-clip.png")
     await context.close()
 

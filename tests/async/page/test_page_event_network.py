@@ -255,3 +255,24 @@ async def test_NE_143_should_resolve_responses_after_a_same_process_navigation(
     with pytest.raises(Error) as exc_info:
         await streaming_text_promise
     assert "navigated away" in exc_info.value.message
+
+
+async def test_NE_147_should_close_web_socket_when_the_page_navigates(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_websocket() as web_socket_info:
+        await asyncio.gather(
+            server.wait_for_web_socket(),
+            page.evaluate(
+                """host => {
+      window.ws = new WebSocket('ws://' + host + '/ws');
+    }""",
+                server.HOST,
+            ),
+        )
+    web_socket = await web_socket_info.value
+    assert web_socket.is_closed() is False
+    async with web_socket.expect_event("close"):
+        await page.goto(server.PREFIX + "/title.html")
+    assert web_socket.is_closed() is True

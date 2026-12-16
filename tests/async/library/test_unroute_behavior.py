@@ -16,10 +16,12 @@
 
 import asyncio
 import re
+from pathlib import Path
 from typing import Any, Awaitable, TypeVar
 
+from playwright._impl.utils.tasks import fire_and_forget
 from playwright.async_api import BrowserContext, Error, Page, Route
-from tests.server import Server
+from tests.server import Server, TestServerRequest
 from tests.utils import must
 
 T = TypeVar("T")
@@ -434,3 +436,96 @@ async def test_RO_201_should_not_continue_requests_in_flight_context(
     await route_future
     _, bodies = await asyncio.gather(context.unroute_all(behavior="wait"), fetch_task)
     assert bodies == ["mocked", "mocked"]
+
+
+async def test_RO_207_context_unroute_all_should_not_wait_for_a_handler_that_caught_a_failed_route_call(
+    page: Page, context: BrowserContext, server: Server
+) -> None:
+    route_started: asyncio.Future[None] = asyncio.Future()
+    fail_route: asyncio.Future[None] = asyncio.Future()
+    error = None
+
+    async def handler(route: Route) -> None:
+        nonlocal error
+        resolve(route_started, None)
+        await fail_route
+        try:
+            await route.continue_(url="file:///unroute-test")
+        except Error as e:
+            error = e
+
+    await context.route("**/*", handler)
+    # Python: retain the navigation that upstream starts without awaiting.
+    fire_and_forget(ignore_error(page.goto(server.EMPTY_PAGE)))
+    await route_started
+    unroute_task = asyncio.create_task(context.unroute_all(behavior="wait"))
+    fail_route.set_result(None)
+    await unroute_task
+    assert error
+    assert "New URL must have same protocol" in error.message
+
+
+async def test_RO_208_page_unroute_all_should_wait_for_a_handler_that_completes_the_request_after_a_failed_route_call(
+    page: Page, server: Server, tmp_path: Path
+) -> None:
+    route_started: asyncio.Future[None] = asyncio.Future()
+    fail_route: asyncio.Future[None] = asyncio.Future()
+
+    async def handler(route: Route) -> None:
+        resolve(route_started, None)
+        await fail_route
+        try:
+            await route.fulfill(path=tmp_path / "missing.html")
+        except FileNotFoundError:
+            response = await route.fetch()
+            await route.fulfill(response=response, body="mocked")
+
+    await page.route("**/empty.html", handler)
+    response_task = asyncio.create_task(page.goto(server.EMPTY_PAGE))
+    await route_started
+    unroute_task = asyncio.create_task(page.unroute_all(behavior="wait"))
+    fail_route.set_result(None)
+    await unroute_task
+    response = must(await response_task)
+    assert await response.text() == "mocked"
+
+
+async def test_RO_209_page_unroute_all_should_wait_for_the_abort_of_a_request_whose_handler_failed(
+    page: Page, server: Server, tmp_path: Path
+) -> None:
+    reached_server = False
+
+    def blocked(request: TestServerRequest) -> None:
+        nonlocal reached_server
+        reached_server = True
+        request.write(b"from server")
+        request.finish()
+
+    server.set_route("/blocked", blocked)
+    errors: list[Exception] = []
+    page.on("error", errors.append)
+    route_started: asyncio.Future[None] = asyncio.Future()
+    fail_route: asyncio.Future[None] = asyncio.Future()
+
+    async def serve_file(route: Route) -> None:
+        await route.fulfill(path=tmp_path / "missing.html")
+
+    async def handler(route: Route) -> None:
+        resolve(route_started, None)
+        await fail_route
+        await serve_file(route)
+
+    await page.route("**/blocked", handler)
+    await page.goto(server.EMPTY_PAGE)
+    result_task = asyncio.create_task(
+        page.evaluate("() => fetch('/blocked').then(() => 'fetched', () => 'failed')")
+    )
+    await route_started
+    unroute_task = asyncio.create_task(page.unroute_all(behavior="wait"))
+    fail_route.set_result(None)
+    await unroute_task
+    assert await result_task == "failed"
+    # Python: a missing local file raises FileNotFoundError, Node's ENOENT.
+    assert len(errors) == 1
+    assert isinstance(errors[0], FileNotFoundError)
+    assert reached_server is False

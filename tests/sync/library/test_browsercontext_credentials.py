@@ -14,13 +14,22 @@
 
 """Port of tests/library/browsercontext-credentials.spec.ts."""
 
+from typing import Generator
 from urllib.parse import urlparse
 
 import pytest
 
 from playwright.sync_api import Browser, Error, Page
+from tests.helpers.proxy_server import ProxyServer
 from tests.server import Server, TestServerRequest
 from tests.utils import must
+
+
+@pytest.fixture
+def proxy_server() -> Generator[ProxyServer, None, None]:
+    proxy = ProxyServer()
+    yield proxy
+    proxy.stop()
 
 
 @pytest.fixture
@@ -213,6 +222,26 @@ def test_AU_011_should_work_with_correct_credentials_and_matching_origin(
     )
     page = context.new_page()
     response = page.goto(server.EMPTY_PAGE)
+    assert must(response).status == 200
+    context.close()
+
+
+def test_AU_025_should_work_with_matching_origin_on_the_default_https_port(
+    browser: Browser, https_server: Server, proxy_server: ProxyServer
+) -> None:
+    https_server.set_auth("/empty.html", "user", "pass")
+    proxy_server.forward_to(https_server.PORT, allow_connect_requests=True)
+    context = browser.new_context(
+        ignore_https_errors=True,
+        proxy={"server": proxy_server.HOST},
+        http_credentials={
+            "username": "user",
+            "password": "pass",
+            "origin": "https://non-existent.test",
+        },
+    )
+    page = context.new_page()
+    response = page.goto("https://non-existent.test/empty.html")
     assert must(response).status == 200
     context.close()
 

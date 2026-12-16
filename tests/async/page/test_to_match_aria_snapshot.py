@@ -1256,3 +1256,41 @@ async def test_AR_142_invalid_attribute(page: Page) -> None:
     - textbox "Zip" [invalid]
   """
     )
+
+
+async def test_AR_175_should_match_placeholder(page: Page) -> None:
+    await page.set_content('<input aria-label="Email" placeholder="you@example.com">')
+    await expect(page).to_match_aria_snapshot(
+        """
+    - textbox "Email":
+      - /placeholder: you@example.com
+  """
+    )
+    await expect(page).to_match_aria_snapshot(
+        """
+    - textbox "Email":
+      - /placeholder: /you@.*/
+  """
+    )
+    await expect(page).not_to_match_aria_snapshot(
+        """
+    - textbox "Email":
+      - /placeholder: wrong
+  """,
+        timeout=1000,
+    )
+
+
+async def test_AR_176_should_report_unknown_property(page: Page) -> None:
+    await page.set_content('<a href="https://example.com">Link</a>')
+    with pytest.raises(AssertionError) as exc_info:
+        await expect(page).to_match_aria_snapshot(
+            """
+    - link "Link":
+      - /ulr: https://example.com
+  """
+        )
+    assert (
+        'Error: Unknown property "/ulr", expected "/url", "/placeholder" or "/children"'
+        in str(exc_info.value)
+    )

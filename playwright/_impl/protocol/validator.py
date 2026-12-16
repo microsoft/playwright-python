@@ -1598,6 +1598,7 @@ scheme["BrowserTypeLaunchParams"] = t_object(
         "artifactsDir": t_string,
         "chromiumSandbox": t_boolean,
         "firefoxUserPrefs": t_any,
+        "webkitSettings": t_any,
         "cdpPort": t_int,
         "slowMo": t_float,
     },
@@ -1637,6 +1638,7 @@ scheme["BrowserTypeLaunchPersistentContextParams"] = t_object(
         "artifactsDir": t_string,
         "chromiumSandbox": t_boolean,
         "firefoxUserPrefs": t_any,
+        "webkitSettings": t_any,
         "cdpPort": t_int,
         "noDefaultViewport": t_boolean,
         "viewport": t_object(

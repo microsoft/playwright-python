@@ -126,6 +126,7 @@ class BrowserType(ChannelOwner):
         artifacts_dir: Optional[Union[str, Path]],
         chromium_sandbox: Optional[bool],
         firefox_user_prefs: Optional[Dict[str, Union[str, float, bool]]],
+        webkit_settings: Optional[Dict[str, Union[str, float, bool]]],
     ) -> Browser:
         # Python: the options object, with the Python names of the options.
         options = to_options(
@@ -146,6 +147,7 @@ class BrowserType(ChannelOwner):
             artifacts_dir=_to_path_string(artifacts_dir),
             chromium_sandbox=chromium_sandbox,
             firefox_user_prefs=firefox_user_prefs,
+            webkit_settings=webkit_settings,
         )
         # Python: the Python API has no userDataDir and port options, so these never
         # fail.
@@ -217,6 +219,7 @@ class BrowserType(ChannelOwner):
         artifacts_dir: Optional[Union[str, Path]],
         chromium_sandbox: Optional[bool],
         firefox_user_prefs: Optional[Dict[str, Union[str, float, bool]]],
+        webkit_settings: Optional[Dict[str, Union[str, float, bool]]],
         record_har_path: Optional[Union[str, Path]],
         record_har_omit_content: Optional[bool],
         record_video_dir: Optional[Union[str, Path]],
@@ -271,6 +274,7 @@ class BrowserType(ChannelOwner):
             artifacts_dir=_to_path_string(artifacts_dir),
             chromium_sandbox=chromium_sandbox,
             firefox_user_prefs=firefox_user_prefs,
+            webkit_settings=webkit_settings,
             record_har_path=record_har_path,
             record_har_omit_content=record_har_omit_content,
             record_video_dir=record_video_dir,
@@ -512,6 +516,7 @@ def _launch_params(options: Dict[str, Any]) -> Dict[str, Any]:
         "artifactsDir": options.get("artifacts_dir"),
         "chromiumSandbox": options.get("chromium_sandbox"),
         "firefoxUserPrefs": options.get("firefox_user_prefs"),
+        "webkitSettings": options.get("webkit_settings"),
         # The Python API has no cdpPort option.
         "cdpPort": None,
         "slowMo": options.get("slow_mo"),

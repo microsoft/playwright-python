@@ -144,6 +144,7 @@ EX-218      expect(page).not_to_have_url(predicate) is not in the Python API (th
 EX-219      expect(page).to_have_url(predicate) is not in the Python API (the docs limit the function overload to JS).
 EX-220      expect(page).to_have_url(predicate) is not in the Python API (the docs limit the function overload to JS).
 EX-222      expect(page).to_have_url(URLPattern) is not in the Python API (URLPattern is JS-only).
+EX-330      expect(page).to_have_url(predicate) is not in the Python API (the docs limit the function overload to JS).
 # page/expect-timeout
 EX-253      the assertion `signal` (AbortSignal) option is JavaScript-only (docs: %%-js-assertions-signal-%%).
 EX-254      the assertion `signal` (AbortSignal) option is JavaScript-only (docs: %%-js-assertions-signal-%%).
