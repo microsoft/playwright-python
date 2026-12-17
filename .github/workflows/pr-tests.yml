@@ -49,9 +49,9 @@ jobs:
     env:
       # The dot reporter of the test steps (scripts/pytest_dot_reporter.py).
       PYTHONPATH: scripts
-      # 16 workers on the 64-core runners, as upstream runs its tests there; two on
-      # the 3-core macOS runner, upstream's default of half the cores.
-      WORKERS: ${{ startsWith(matrix.os, 'macos') && '2' || '16' }}
+      # 16 workers on the 64-core runners, as upstream runs its tests there; half
+      # the cores on macOS (6 on 12-core macos-15-large, 2 on 5-core macos-15-xlarge).
+      WORKERS: ${{ matrix.os == 'macos-15-large' && '6' || startsWith(matrix.os, 'macos') && '2' || '16' }}
     strategy:
       fail-fast: false
       matrix:
