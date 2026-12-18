@@ -15,7 +15,6 @@
 """Port of tests/library/browsertype-connect.spec.ts."""
 
 import asyncio
-import errno
 import json
 import os
 import re
@@ -1917,6 +1916,7 @@ async def test_BT_111_should_only_listen_for_exposed_network_connections_on_loop
     connect: Callable[..., Awaitable[Browser]],
     server: Server,
 ) -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3433.
     node, cli = compute_driver_executable()
     # Python: Node exposes the same cross-platform network interface list as upstream.
     address = subprocess.check_output(
@@ -1942,8 +1942,9 @@ async def test_BT_111_should_only_listen_for_exposed_network_connections_on_loop
     match = re.search(r"started socks proxy on port (\d+)", process.output)
     assert match
     port = int(match[1])
-    with pytest.raises(ConnectionRefusedError) as exc_info:
+    # Python: ConnectionRefusedError maps Node's ECONNREFUSED, including Windows
+    # asyncio, where errno is EINVAL and winerror is ERROR_CONNECTION_REFUSED.
+    with pytest.raises(ConnectionRefusedError):
         _, writer = await asyncio.open_connection(address, port)
         writer.close()
         await writer.wait_closed()
-    assert exc_info.value.errno == errno.ECONNREFUSED

@@ -15,7 +15,6 @@
 """Port of tests/library/browsertype-connect.spec.ts."""
 
 import asyncio
-import errno
 import json
 import os
 import re
@@ -1968,7 +1967,7 @@ def test_BT_111_should_only_listen_for_exposed_network_connections_on_loopback(
     match = re.search(r"started socks proxy on port (\d+)", process.output)
     assert match
     port = int(match[1])
-    with pytest.raises(ConnectionRefusedError) as exc_info:
+    # Python: ConnectionRefusedError maps Node's ECONNREFUSED.
+    with pytest.raises(ConnectionRefusedError):
         with socket.create_connection((address, port)):
             pass
-    assert exc_info.value.errno == errno.ECONNREFUSED
