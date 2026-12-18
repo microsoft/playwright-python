@@ -19,10 +19,49 @@ from typing import Any, Callable, List, Optional, Union
 
 import pytest
 
-from playwright.async_api import Error, Page, WebSocket
+from playwright.async_api import BrowserContext, Error, Page, WebSocket, Worker
 from tests.helpers import web_socket_server
 from tests.server import Server, TestServerRequest, WebSocketProtocol
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
+
+
+@pytest.fixture(params=["dedicated", "service"])
+def worker_type(
+    request: pytest.FixtureRequest, browser_name: str, is_frozen_webkit: bool
+) -> str:
+    kind: str = request.param
+    if kind == "service" and browser_name != "chromium":
+        pytest.skip("Service workers are only supported in Chromium")
+    if is_frozen_webkit:
+        pytest.skip("frozen WebKit")
+    return kind
+
+
+@pytest.fixture
+async def socket_worker(
+    page: Page, context: BrowserContext, server: Server, worker_type: str
+) -> Worker:
+    await page.goto(server.EMPTY_PAGE)
+
+    def handle(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/javascript")
+        request.finish()
+
+    server.set_route("/socket-worker.js", handle)
+    owner = page if worker_type == "dedicated" else context
+    async with owner.expect_event(
+        "worker" if worker_type == "dedicated" else "serviceworker"
+    ) as worker_info:
+        await page.evaluate(
+            """async workerType => {
+              if (workerType === 'dedicated')
+                window['socketWorker'] = new Worker('/socket-worker.js');
+              else
+                await navigator.serviceWorker.register('/socket-worker.js');
+            }""",
+            worker_type,
+        )
+    return await worker_info.value
 
 
 async def wait_for_web_socket_frame(page: Page, action: Callable[[], Any]) -> WebSocket:
@@ -415,3 +454,127 @@ async def test_WS_041_should_navigate_while_an_iframe_opens_web_sockets(
         await page.goto(server.PREFIX + "/parent")
     assert len(page.frames) == 2
     assert await page.evaluate("() => 1 + 1") == 2
+
+
+async def test_WS_042_worker_web_sockets_should_inspect_text_and_binary_frames_and_closure(
+    socket_worker: Worker, page: Page, server: Server, worker_type: str
+) -> None:
+    def on_connection(ws: WebSocketProtocol) -> None:
+        ws.events.on("message", lambda data, is_binary: ws.sendMessage(data, is_binary))
+
+    server.once_web_socket_connection(on_connection)
+    page_sockets: List[WebSocket] = []
+    page.on("websocket", page_sockets.append)
+    sent: List[Union[str, bytes]] = []
+    received: List[Union[str, bytes]] = []
+    closed: "asyncio.Future[WebSocket]" = asyncio.Future()
+
+    def on_socket(ws: WebSocket) -> None:
+        ws.on("framesent", sent.append)
+        ws.on("framereceived", received.append)
+        ws.on("close", closed.set_result)
+
+    socket_worker.once("websocket", on_socket)
+    await socket_worker.evaluate(
+        """url => {
+          const ws = new WebSocket(url);
+          ws.onopen = () => {
+            ws.send('text');
+            ws.send(new Uint8Array([0, 1, 255]));
+          };
+          let messages = 0;
+          ws.onmessage = () => {
+            if (++messages === 2)
+              ws.close();
+          };
+        }""",
+        f"ws://{server.HOST}/ws",
+    )
+    ws = await closed
+    assert ws.url == f"ws://{server.HOST}/ws"
+    assert ws.is_closed()
+    assert sent == ["text", bytes([0, 1, 255])]
+    assert received == sent
+    assert page_sockets == ([ws] if worker_type == "dedicated" else [])
+
+
+async def test_WS_043_worker_web_sockets_should_inspect_connection_errors(
+    socket_worker: Worker, server: Server, browser_name: str
+) -> None:
+    error: "asyncio.Future[str]" = asyncio.Future()
+    socket_worker.once("websocket", lambda ws: ws.on("socketerror", error.set_result))
+    await socket_worker.evaluate(
+        "url => { new WebSocket(url); }", f"ws://{server.HOST}/bogus-ws"
+    )
+    assert ("CLOSE_ABNORMAL" if browser_name == "firefox" else ": 400") in await error
+
+
+async def test_WS_044_worker_web_sockets_should_wait_for_frames_and_reject_waits_when_the_owner_closes(
+    socket_worker: Worker,
+    context: BrowserContext,
+    page: Page,
+    server: Server,
+    worker_type: str,
+) -> None:
+    server.send_on_web_socket_connection(b"incoming")
+    socket_promise: "asyncio.Future[WebSocket]" = asyncio.Future()
+
+    def on_socket(ws: WebSocket) -> None:
+        def on_frame(payload: Union[str, bytes]) -> None:
+            assert payload == "incoming"
+            socket_promise.set_result(ws)
+
+        ws.once("framereceived", on_frame)
+
+    socket_worker.once("websocket", on_socket)
+    await socket_worker.evaluate(
+        "url => { new WebSocket(url); }", f"ws://{server.HOST}/ws"
+    )
+    ws = await socket_promise
+    context.set_default_timeout(100)
+    with pytest.raises(Error) as timeout:
+        await ws.wait_for_event("framesent")
+    assert "Timeout 100ms exceeded" in timeout.value.message
+    with pytest.raises(
+        Error, match="Socket closed|Target page, context or browser has been closed"
+    ):
+        async with ws.expect_event("framesent", timeout=0):
+            if worker_type == "dedicated":
+                await page.evaluate("() => window['socketWorker'].terminate()")
+            else:
+                await context.close()
+
+
+@pytest.mark.parametrize("action", ["terminate", "navigation"])
+async def test_WS_045_should_close_dedicated_worker_web_socket_on(
+    page: Page, server: Server, is_frozen_webkit: bool, action: str
+) -> None:
+    if is_frozen_webkit:
+        pytest.skip("frozen WebKit")
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_worker() as worker_info:
+        await page.evaluate(
+            """() => {
+          window['socketWorker'] = new Worker(URL.createObjectURL(new Blob([''], { type: 'text/javascript' })));
+        }"""
+        )
+    worker = await worker_info.value
+    connection = server.wait_for_web_socket()
+    async with (
+        page.expect_websocket() as page_socket_info,
+        worker.expect_websocket() as socket_info,
+    ):
+        await worker.evaluate(
+            "url => { globalThis['socket'] = new WebSocket(url); }",
+            f"ws://{server.HOST}/ws",
+        )
+        await connection
+    web_socket = await socket_info.value
+    assert await page_socket_info.value == web_socket
+    assert not web_socket.is_closed()
+    async with web_socket.expect_event("close"):
+        if action == "terminate":
+            await page.evaluate("() => window['socketWorker'].terminate()")
+        else:
+            await page.goto(server.PREFIX + "/title.html")
+    assert web_socket.is_closed()

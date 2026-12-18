@@ -24342,6 +24342,15 @@ class Worker(AsyncBase):
     @typing.overload
     def expect_event(
         self,
+        event: typing.Literal["websocket"],
+        predicate: typing.Optional[typing.Callable[["WebSocket"], bool]] = None,
+        *,
+        timeout: typing.Optional[float] = None,
+    ) -> AsyncEventContextManager["WebSocket"]: ...
+
+    @typing.overload
+    def expect_event(
+        self,
         event: str,
         predicate: typing.Optional[typing.Callable[..., bool]] = None,
         *,
@@ -24391,6 +24400,37 @@ class Worker(AsyncBase):
             ).future
         )
 
+    def expect_websocket(
+        self,
+        predicate: typing.Optional[typing.Callable[["WebSocket"], bool]] = None,
+        *,
+        timeout: typing.Optional[typing.Union[float, datetime.timedelta]] = None,
+    ) -> AsyncEventContextManager["WebSocket"]:
+        """Worker.expect_websocket
+
+        Performs action and waits for a new `WebSocket`. If a predicate is provided, waits for it to return a truthy value.
+        Throws an error if the worker closes before the event is fired.
+
+        Parameters
+        ----------
+        predicate : Union[Callable[[WebSocket], bool], None]
+            Receives the `WebSocket` object and resolves to true when the waiting should resolve.
+        timeout : Union[float, None]
+            Maximum time to wait for in milliseconds. Defaults to `30000` (30 seconds). Pass `0` to disable timeout. The
+            default value can be changed by using the `browser_context.set_default_timeout()`.
+
+        Returns
+        -------
+        EventContextManager[WebSocket]
+        """
+
+        return AsyncEventContextManager(
+            self._impl_obj.expect_websocket(
+                predicate=self._wrap_handler(predicate),
+                timeout=to_milliseconds(timeout),
+            ).future
+        )
+
     @typing.overload
     def on(
         self,
@@ -24412,6 +24452,16 @@ class Worker(AsyncBase):
         """
         Emitted when JavaScript within the worker calls one of console API methods, e.g. `console.log` or `console.dir`.
         """
+
+    @typing.overload
+    def on(
+        self,
+        event: Literal["websocket"],
+        f: typing.Callable[["WebSocket"], "typing.Union[typing.Awaitable[None], None]"],
+    ) -> None:
+        """
+        Emitted when the worker creates a WebSocket connection. The `WebSocket` object can be used to inspect sent and
+        received frames, errors, and closure."""
 
     def on(
         self,
@@ -24441,6 +24491,16 @@ class Worker(AsyncBase):
         """
         Emitted when JavaScript within the worker calls one of console API methods, e.g. `console.log` or `console.dir`.
         """
+
+    @typing.overload
+    def once(
+        self,
+        event: Literal["websocket"],
+        f: typing.Callable[["WebSocket"], "typing.Union[typing.Awaitable[None], None]"],
+    ) -> None:
+        """
+        Emitted when the worker creates a WebSocket connection. The `WebSocket` object can be used to inspect sent and
+        received frames, errors, and closure."""
 
     def once(
         self,

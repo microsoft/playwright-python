@@ -32,6 +32,7 @@ from typing import (
 )
 
 from playwright._impl.errors import TimeoutError
+from playwright._impl.isomorphic.timeout_runner import MAX_TIMEOUT
 from playwright._impl.utils.crypto import create_guid
 from playwright._impl.utils.stack_trace import rewrite_error_message
 from playwright._impl.utils.tasks import completed, fire_and_forget, race
@@ -292,7 +293,7 @@ def wait_for_timeout(
             promise.set_result(None)
 
     # Python: setTimeout() takes milliseconds; call_later() takes seconds.
-    timeout_id = loop.call_later(timeout / 1000, resolve)
+    timeout_id = loop.call_later(min(timeout, MAX_TIMEOUT) / 1000, resolve)
 
     def dispose() -> None:
         timeout_id.cancel()

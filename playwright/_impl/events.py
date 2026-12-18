@@ -93,6 +93,7 @@ class Events:
     class Worker:
         Close = "close"
         Console = "console"
+        WebSocket = "websocket"
 
     class ElectronApplication:
         Close = "close"

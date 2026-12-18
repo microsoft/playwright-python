@@ -33,6 +33,30 @@ def test_WA_001_should_timeout(page: Page) -> None:
     assert (time.monotonic() - start_time) * 1000 >= timeout / 2
 
 
+def test_WA_137_should_not_overflow_a_long_wait_for_timeout(
+    page: Page, sync_gather: Callable[..., List[Any]]
+) -> None:
+    finished = False
+
+    def wait() -> Optional[Error]:
+        nonlocal finished
+        try:
+            page.wait_for_timeout(2147483648)
+            finished = True
+        except Error as error:
+            return error
+        return None
+
+    def close() -> None:
+        page.wait_for_timeout(50)
+        assert not finished
+        page.close()
+
+    error, _ = sync_gather(wait, close)
+    assert error
+    assert "closed" in error.message
+
+
 def test_WA_002_should_accept_a_string(
     page: Page, sync_gather: Callable[..., List[Any]]
 ) -> None:

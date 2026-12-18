@@ -246,7 +246,13 @@ class Connection(EventEmitter):
                 "title": options.get("title"),
                 "location": location,
                 "internal": options.get("internal"),
-                "timeout": options.get("timeout"),
+                # Python: JSON.stringify() sends Infinity as null, which the
+                # driver treats as no deadline. Keep the wire value valid JSON.
+                "timeout": (
+                    0
+                    if options.get("timeout") == float("inf")
+                    else options.get("timeout")
+                ),
             }
         )
         if self._tracing_count and frames is not None and type != "LocalUtils":

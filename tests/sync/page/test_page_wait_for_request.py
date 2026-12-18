@@ -94,9 +94,11 @@ def test_WA_125_should_log_the_url(page: Page) -> None:
 
 def test_WA_126_should_work_with_no_timeout(page: Page, server: Server) -> None:
     page.goto(server.EMPTY_PAGE)
-    with page.expect_request(
-        server.PREFIX + "/digits/2.png", timeout=0
-    ) as request_info:
+    with (
+        page.expect_request(server.PREFIX + "/digits/2.png", timeout=0) as request_info,
+        page.expect_request(server.PREFIX + "/digits/2.png", timeout=2147483648),
+        page.expect_request(server.PREFIX + "/digits/2.png", timeout=float("inf")),
+    ):
         page.evaluate(
             """() => window.builtins.setTimeout(() => {
                 void fetch('/digits/1.png');

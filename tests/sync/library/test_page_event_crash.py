@@ -79,6 +79,35 @@ def test_ER_014_should_emit_crash_event_when_page_crashes(
     assert crash_info.value == page
 
 
+def test_ER_023_should_report_navigation_after_a_crash(
+    page: Page,
+    crash: Callable[[], None],
+    server: Server,
+    browser_name: str,
+    headless: bool,
+) -> None:
+    if browser_name != "chromium" or headless:
+        pytest.skip("Crashed tabs can recover in headed Chromium.")
+
+    page.goto(server.EMPTY_PAGE)
+    with page.expect_popup() as popup_info:
+        page.evaluate(
+            "url => window.open(url)", server.CROSS_PROCESS_PREFIX + "/empty.html"
+        )
+    popup = popup_info.value
+    popup.wait_for_load_state()
+    with page.expect_event("crash"):
+        crash()
+
+    with page.expect_event("framenavigated") as navigated_info:
+        popup.evaluate(
+            "url => window.opener.location.href = url",
+            server.PREFIX + "/one-style.html",
+        )
+    assert navigated_info.value == page.main_frame
+    assert page.url == server.PREFIX + "/one-style.html"
+
+
 def test_ER_015_should_throw_on_any_action_after_page_crashes(
     page: Page, crash: Callable[[], None], server: Server, browser_name: str
 ) -> None:

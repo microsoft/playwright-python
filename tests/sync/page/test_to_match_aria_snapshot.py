@@ -192,6 +192,22 @@ def test_AR_116_should_match_regex(page: Page) -> None:
     )
 
 
+def test_AR_179_should_distinguish_empty_and_omitted_accessible_names(
+    page: Page,
+) -> None:
+    page.set_content("<button>Send</button><button></button>")
+    named = page.get_by_role("button", name="Send")
+    unnamed = page.get_by_role("button", name="", exact=True)
+
+    expect(named).to_match_aria_snapshot("- button")
+    expect(unnamed).to_match_aria_snapshot("- button")
+    expect(named).not_to_match_aria_snapshot('- button ""', timeout=500)
+    expect(unnamed).to_match_aria_snapshot('- button ""')
+    expect(unnamed).to_match_aria_snapshot("- button /^$/", timeout=500)
+    expect(named).not_to_match_aria_snapshot("- button /^$/")
+    expect(unnamed).not_to_match_aria_snapshot("- button /.+/")
+
+
 def test_AR_117_should_allow_text_nodes(page: Page) -> None:
     page.set_content(
         """
@@ -278,6 +294,19 @@ def test_AR_119_checked_attribute(page: Page) -> None:
             timeout=1000,
         )
     assert ' attribute must be a boolean or "mixed"' in str(exc_info.value)
+
+
+def test_AR_178_active_attribute(page: Page) -> None:
+    page.set_content("<button>Save</button><button>Cancel</button>")
+    save = page.get_by_role("button", name="Save")
+    save.focus()
+    expect(save).to_match_aria_snapshot('- button "Save" [active]')
+    expect(save).to_match_aria_snapshot('- button "Save" [active=true]')
+
+    page.get_by_role("button", name="Cancel").focus()
+    expect(save).not_to_be_focused()
+    expect(save).to_match_aria_snapshot('- button "Save" [active=false]')
+    expect(save).not_to_match_aria_snapshot('- button "Save" [active]', timeout=500)
 
 
 def test_AR_120_disabled_attribute(page: Page) -> None:

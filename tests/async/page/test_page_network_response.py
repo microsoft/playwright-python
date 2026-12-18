@@ -19,7 +19,7 @@ import base64
 import re
 import threading
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
 import pytest
 
@@ -212,6 +212,34 @@ async def test_NE_037_should_wait_until_response_completes(
     assert await response_text == "hello world!"
 
 
+async def test_NE_149_should_finish_when_the_page_aborts_a_streaming_response(
+    page: Page, server: Server
+) -> None:
+    def handle(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/plain")
+        request.write(b"first chunk")
+
+    server.set_route("/stream", handle)
+    await page.goto(server.EMPTY_PAGE)
+    async with (
+        page.expect_response(server.PREFIX + "/stream") as response_info,
+        page.expect_event("requestfailed") as failed_info,
+    ):
+        await page.evaluate(
+            """async () => {
+          const controller = new AbortController();
+          const response = await fetch('/stream', { signal: controller.signal });
+          await response.body.getReader().read();
+          controller.abort();
+        }"""
+        )
+    response = await response_info.value
+    assert await failed_info.value == response.request
+    # Python: the API types this as None; keep the upstream return-value check.
+    finished: Callable[[], Awaitable[Any]] = response.finished
+    assert await finished() is None
+
+
 async def test_NE_038_should_return_json(page: Page, server: Server) -> None:
     response = await page.goto(server.PREFIX + "/simple.json")
     assert response
@@ -352,6 +380,27 @@ async def test_NE_044_should_report_multiple_set_cookie_headers(
     assert await response.header_value("not-there") is None
     assert await response.header_value("set-cookie") == "a=b\nc=d"
     assert await response.header_values("set-cookie") == ["a=b", "c=d"]
+
+
+async def test_NE_150_should_not_split_set_cookie_headers_at_a_comma_inside_the_value(
+    page: Page, server: Server
+) -> None:
+    cookies = [
+        "a=b; Expires=Wed, 21 Oct 2037 07:28:00 GMT; Path=/",
+        "c=d, e",
+        "f=g; Expires=Wed, 21 Oct 2037 07:28:00 GMT",
+    ]
+
+    def handle(request: TestServerRequest) -> None:
+        for cookie in cookies:
+            request.responseHeaders.addRawHeader("Set-Cookie", cookie)
+        request.finish()
+
+    server.set_route("/headers", handle)
+    response = await page.goto(server.PREFIX + "/headers")
+    assert response
+    assert await response.header_values("set-cookie") == cookies
+    assert await response.header_value("set-cookie") == "\n".join(cookies)
 
 
 async def test_NE_045_should_behave_the_same_way_for_headers_and_all_headers(

@@ -14,6 +14,7 @@
 
 """Port of tests/page/locator-wait-for-function.spec.ts."""
 
+import asyncio
 from typing import Any, Awaitable, Callable
 
 import pytest
@@ -26,8 +27,12 @@ async def test_LO_183_should_wait_for_an_attribute_to_appear(page: Page) -> None
     await page.evaluate(
         "() => window.builtins.setTimeout(() => document.querySelector('#toggle').setAttribute('aria-expanded', 'true'), 1000)"
     )
-    await page.locator("#toggle").wait_for_function(
-        "element => element.hasAttribute('aria-expanded')"
+    await asyncio.gather(
+        page.locator("#toggle").wait_for_function(
+            "element => element.hasAttribute('aria-expanded')"
+        ),
+        page.locator("#toggle[aria-expanded]").wait_for(timeout=float("inf")),
+        page.locator("#toggle[aria-expanded]").wait_for(timeout=2147483648),
     )
 
 

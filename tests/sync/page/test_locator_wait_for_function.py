@@ -21,13 +21,19 @@ import pytest
 from playwright.sync_api import Error, Page
 
 
-def test_LO_183_should_wait_for_an_attribute_to_appear(page: Page) -> None:
+def test_LO_183_should_wait_for_an_attribute_to_appear(
+    page: Page, sync_gather: Callable[..., Any]
+) -> None:
     page.set_content("<button id=toggle>Menu</button>")
     page.evaluate(
         "() => window.builtins.setTimeout(() => document.querySelector('#toggle').setAttribute('aria-expanded', 'true'), 1000)"
     )
-    page.locator("#toggle").wait_for_function(
-        "element => element.hasAttribute('aria-expanded')"
+    sync_gather(
+        lambda: page.locator("#toggle").wait_for_function(
+            "element => element.hasAttribute('aria-expanded')"
+        ),
+        lambda: page.locator("#toggle[aria-expanded]").wait_for(timeout=float("inf")),
+        lambda: page.locator("#toggle[aria-expanded]").wait_for(timeout=2147483648),
     )
 
 

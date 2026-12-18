@@ -49,6 +49,7 @@ from playwright._impl.events import Events
 from playwright._impl.internal_structures import HeadersArray
 from playwright._impl.isomorphic.string_utils import js_string
 from playwright._impl.isomorphic.time import monotonic_time
+from playwright._impl.isomorphic.timeout_runner import MAX_TIMEOUT
 from playwright._impl.timeout_settings import NO_TIMEOUT
 from playwright._impl.utils.tasks import call_in_next_task, fire_and_forget
 
@@ -243,7 +244,11 @@ async def race_against_deadline(
     # Python: the call runs as a task; asyncio.wait() with a timeout is the race
     # against the timer. The call runs on after a timeout, as in JS.
     task = asyncio.ensure_future(cb())
-    timeout = max(0, deadline - monotonic_time()) / 1000 if deadline else None
+    timeout = (
+        max(0, min(deadline - monotonic_time(), MAX_TIMEOUT)) / 1000
+        if deadline
+        else None
+    )
     # Note: not including "await" here truncates the async stack inside cb(), so always include it.
     done, _ = await asyncio.wait({task}, timeout=timeout)
     if task in done:

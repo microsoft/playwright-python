@@ -94,7 +94,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `MC` | Multiple clients | `library/multiclient` |
 | `MO` | Mouse | `page/{page-mouse, wheel}` |
 | `NA` | Navigation | `page/{page-goto, page-navigation, page-history, page-event-load}`<br>`library/browsercontext-base-url` |
-| `NE` | Network | `page/{page-network-request, page-network-response, page-network-sizes, page-network-idle, page-event-network, page-event-request, network-post-data, page-set-extra-http-headers}`<br>`library/{browsercontext-set-extra-http-headers, browsercontext-network-event, network-timeout, resource-timing, ignorehttpserrors}` |
+| `NE` | Network | `page/{page-network-request, page-network-response, page-network-sizes, page-network-idle, page-event-network, page-event-request, network-post-data, page-set-extra-http-headers}`<br>`library/{browsercontext-set-extra-http-headers, browsercontext-network-event, network-timeout, resource-timing, ignorehttpserrors}`<br>`library/unit/helper` |
 | `OO` | OOPIF | `library/chromium/oopif` |
 | `PA` | Page | `page/{page-basic, page-set-content, page-transition}`<br>`library/page-close` |
 | `PC` | Playwright client | `library/playwright-client` |
@@ -144,7 +144,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `AR-001` | `page/page-aria-snapshot.spec.ts` | should snapshot |
 | `AR-002` | `page/page-aria-snapshot.spec.ts` | should snapshot list |
 | `AR-003` | `page/page-aria-snapshot.spec.ts` | should snapshot list with accessible name |
-| `AR-004` | `page/page-aria-snapshot.spec.ts` | should quote names that look like regexes |
+| `AR-004` | `page/page-aria-snapshot.spec.ts` | should quote names and properties that look like regexes |
 | `AR-005` | `page/page-aria-snapshot.spec.ts` | should snapshot complex |
 | `AR-006` | `page/page-aria-snapshot.spec.ts` | should allow text nodes |
 | `AR-007` | `page/page-aria-snapshot.spec.ts` | should snapshot details visibility |
@@ -314,6 +314,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `AR-175` | `page/to-match-aria-snapshot.spec.ts` | should match placeholder |
 | `AR-176` | `page/to-match-aria-snapshot.spec.ts` | should report unknown property |
 | `AR-177` | `library/role-utils.spec.ts` | should fall back to aria-label when aria-labelledby gives only whitespace |
+| `AR-178` | `page/to-match-aria-snapshot.spec.ts` | active attribute |
+| `AR-179` | `page/to-match-aria-snapshot.spec.ts` | should distinguish empty and omitted accessible names |
 
 ### AT — Add script and style tags
 
@@ -622,6 +624,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BT-108` | `library/browsertype-connect.spec.ts` | run-server should accept only the Host headers from --allowed-hosts |
 | `BT-109` | `library/webkit/launcher.spec.ts` | should {include, skip} links when tabbing on the initial page of a persistent context *(2 copies)* |
 | `BT-110` | `library/webkit/launcher.spec.ts` | should tab through buttons and links when the browser opts in |
+| `BT-111` | `library/browsertype-connect.spec.ts` | should only listen for exposed network connections on loopback |
 
 ### BU — Before unload
 
@@ -1527,6 +1530,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `CR-046` | `library/chromium/disable-web-security.spec.ts` | test init script w/ --disable-web-security |
 | `CR-047` | `library/chromium/chromium.spec.ts` | should open a page in the background |
 | `CR-048` | `library/chromium/chromium.spec.ts` | should emit console messages from service worker with a page listener only |
+| `CR-049` | `library/chromium/extensions.spec.ts` | MV3 › should inspect WebSockets in extension service workers |
 
 ### CS — CSP
 
@@ -2087,6 +2091,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `ER-020` | `library/page-event-crash.spec.ts` | should be able to close page after crash |
 | `ER-021` | `library/page-event-crash.spec.ts` | should reject in-flight worker.evaluate when page crashes |
 | `ER-022` | `page/page-event-pageerror.spec.ts` | should not fire for a caught fetch rejected by a pending navigation |
+| `ER-023` | `library/page-event-crash.spec.ts` | should report navigation after a crash |
+| `ER-024` | `library/page-event-crash.spec.ts` | should remove child frames after a crash |
 
 ### ES — Eval on selector
 
@@ -3198,6 +3204,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `HA-114` | `library/browsercontext-har.spec.ts` | should reject a malformed har.zip |
 | `HA-115` | `library/har.spec.ts` | tracing.startHar › should wait for response bodies added while flushing |
 | `HA-116` | `library/har.spec.ts` | should read two-digit Expires year in set-cookies |
+| `HA-117` | `library/har.spec.ts` | should calculate HTTPS time |
 
 ### HE — Headful
 
@@ -4071,6 +4078,9 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `NE-145` | `page/page-network-response.spec.ts` | should return source for a module script loaded from cache |
 | `NE-146` | `page/page-network-request.spec.ts` | should report cookie header when a route that does not match is registered |
 | `NE-147` | `page/page-event-network.spec.ts` | should close WebSocket when the page navigates |
+| `NE-148` | `library/unit/helper.spec.ts` | should truncate large resource timings without integer overflow |
+| `NE-149` | `page/page-network-response.spec.ts` | should finish when the page aborts a streaming response |
+| `NE-150` | `page/page-network-response.spec.ts` | should not split set-cookie headers at a comma inside the value |
 
 ### OO — OOPIF
 
@@ -4245,6 +4255,11 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `PO-028` | `library/popup.spec.ts` | should not throw when click closes popup |
 | `PO-029` | `library/popup.spec.ts` | should load subresources of an about:blank popup when the opener has routes |
 | `PO-030` | `page/page-event-popup.spec.ts` | should finish loading after opening a popup while a cross-site iframe is loading |
+| `PO-031` | `library/popup.spec.ts` | should not throw when keyup closes popup |
+| `PO-032` | `library/popup.spec.ts` | should not throw when {Enter, Space} clicks a button that closes popup *(2 copies)* |
+| `PO-033` | `library/popup.spec.ts` | should throw when the first click of dblclick closes popup |
+| `PO-034` | `library/popup.spec.ts` | should not throw when keydown closes popup |
+| `PO-035` | `library/popup.spec.ts` | should throw when typing the first character closes popup |
 
 ### PR — Proxy
 
@@ -5129,6 +5144,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | ID | File | Title |
 |---|---|---|
 | `TO-001` | `library/unit/timeout-runner.spec.ts` | raceAgainstDeadline should not emit TimeoutNegativeWarning for a passed deadline |
+| `TO-002` | `library/unit/timeout-runner.spec.ts` | should cap the deadline at the Node.js timer limit |
 
 ### TR — Tracing
 
@@ -5550,6 +5566,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `WA-134` | `page/page-wait-for-response.spec.ts` | should work with async predicate |
 | `WA-135` | `page/page-wait-for-response.spec.ts` | sync predicate should be only called once |
 | `WA-136` | `page/page-wait-for-response.spec.ts` | should work with no timeout |
+| `WA-137` | `page/page-wait-for-function.spec.ts` | should not overflow a long waitForTimeout |
 
 ### WM — WebMCP
 
@@ -5653,3 +5670,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `WS-039` | `library/route-web-socket.spec.ts` | should expose protocols to the route handler |
 | `WS-040` | `library/route-web-socket.spec.ts` | should expose protocols on server-side route |
 | `WS-041` | `library/web-socket.spec.ts` | should navigate while an iframe opens WebSockets |
+| `WS-042` | `library/web-socket.spec.ts` | {dedicated, service} worker WebSockets › should inspect text and binary frames and closure *(2 copies)* |
+| `WS-043` | `library/web-socket.spec.ts` | {dedicated, service} worker WebSockets › should inspect connection errors *(2 copies)* |
+| `WS-044` | `library/web-socket.spec.ts` | {dedicated, service} worker WebSockets › should wait for frames and reject waits when the owner closes *(2 copies)* |
+| `WS-045` | `library/web-socket.spec.ts` | should close dedicated worker WebSocket on {terminate, navigation} *(2 copies)* |

@@ -5132,6 +5132,11 @@ scheme["WorkerConsoleEvent"] = t_object(
     }
 )
 scheme["WorkerCloseEvent"] = t_optional(t_object({}))
+scheme["WorkerWebSocketEvent"] = t_object(
+    {
+        "webSocket": t_channel(["WebSocket"]),
+    }
+)
 scheme["WorkerEvaluateExpressionParams"] = t_object(
     {
         "expression": t_string,
@@ -5162,7 +5167,7 @@ scheme["WorkerEvaluateExpressionHandleResult"] = t_object(
 )
 scheme["WorkerUpdateSubscriptionParams"] = t_object(
     {
-        "event": t_enum(["console"]),
+        "event": t_enum(["console", "webSocket"]),
         "enabled": t_boolean,
     }
 )

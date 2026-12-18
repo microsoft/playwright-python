@@ -20,8 +20,9 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
-from playwright.async_api import Browser, Page, Route
+from playwright.async_api import Browser, Error, Page, Route
 from tests.server import Server
+from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
 
 
 async def test_PO_014_should_inherit_user_agent_from_browser_context_smoke(
@@ -331,26 +332,103 @@ async def test_PO_027_should_not_throttle_r_af_in_the_opener_page(
 
 
 async def test_PO_028_should_not_throw_when_click_closes_popup(
-    browser_name: str, page: Page, server: Server
+    page: Page, server: Server
 ) -> None:
-    if browser_name == "firefox":
-        pytest.skip(
-            "fixme: locator.click: Target page, context or browser has been closed"
-        )
-
     await page.goto(server.EMPTY_PAGE)
     async with page.expect_popup() as popup_info:
         await page.evaluate(
-            """async browserName => {
+            """() => {
       const w = window.open('about:blank');
-      if (browserName === 'firefox')
-        await new Promise(x => w.onload = x);
       w.document.body.innerHTML = `<button onclick="window.close()">close</button>`;
-    }""",
-            browser_name,
+    }"""
         )
     popup = await popup_info.value
     await popup.get_by_role("button").click()
+
+
+async def test_PO_031_should_not_throw_when_keyup_closes_popup(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_popup() as popup_info:
+        await page.evaluate(
+            """() => {
+          const w = window.open('about:blank');
+          w.document.body.innerHTML = `<input onkeyup="window.close()">`;
+        }"""
+        )
+    popup = await popup_info.value
+    await popup.locator("input").press("a")
+
+
+@pytest.mark.parametrize("key", ["Enter", "Space"])
+async def test_PO_032_should_not_throw_when_clicks_a_button_that_closes_popup(
+    page: Page, server: Server, key: str
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_popup() as popup_info:
+        await page.evaluate(
+            """() => {
+          const w = window.open('about:blank');
+          w.document.body.innerHTML = `<button onclick="window.close()">close</button>`;
+        }"""
+        )
+    popup = await popup_info.value
+    await popup.get_by_role("button").press(key)
+
+
+async def test_PO_033_should_throw_when_the_first_click_of_dblclick_closes_popup(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_popup() as popup_info:
+        await page.evaluate(
+            """() => {
+          const w = window.open('about:blank');
+          w.document.body.innerHTML = `<button onclick="window.close()">close</button>`;
+        }"""
+        )
+    popup = await popup_info.value
+    # The delay gives the popup time to close before the second click.
+    with pytest.raises(Error) as exc_info:
+        await popup.get_by_role("button").dblclick(delay=2000)
+    assert "Locator.dblclick: " + TARGET_CLOSED_ERROR_MESSAGE in exc_info.value.message
+
+
+async def test_PO_034_should_not_throw_when_keydown_closes_popup(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_popup() as popup_info:
+        await page.evaluate(
+            """() => {
+          const w = window.open('about:blank');
+          w.document.body.innerHTML = `<input onkeydown="window.close()">`;
+        }"""
+        )
+    popup = await popup_info.value
+    await popup.locator("input").press("a")
+
+
+async def test_PO_035_should_throw_when_typing_the_first_character_closes_popup(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    async with page.expect_popup() as popup_info:
+        await page.evaluate(
+            """() => {
+          const w = window.open('about:blank');
+          w.document.body.innerHTML = `<input onkeydown="window.close()">`;
+        }"""
+        )
+    popup = await popup_info.value
+    # The delay gives the popup time to close before the second character.
+    with pytest.raises(Error) as exc_info:
+        await popup.locator("input").press_sequentially("ab", delay=2000)
+    assert (
+        "Locator.press_sequentially: " + TARGET_CLOSED_ERROR_MESSAGE
+        in exc_info.value.message
+    )
 
 
 async def wait_for_rafs(page: Page, count: int) -> None:

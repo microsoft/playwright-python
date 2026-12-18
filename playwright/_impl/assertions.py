@@ -17,6 +17,7 @@ and Locator._expect(), the counterpart of packages/playwright/src/matchers.
 """
 
 import collections.abc
+import math
 import re
 from typing import Any, List, Literal, Optional, Pattern, Sequence, Union
 from urllib.parse import urljoin
@@ -86,6 +87,11 @@ class AssertionsBase:
         expect_options["isNot"] = self._is_not
         if expect_options.get("timeout") is None:
             expect_options["timeout"] = self._timeout or 5_000
+        # Python: keep rejecting non-finite assertion timeouts, even though
+        # action timeouts can now send Infinity as an absent deadline.
+        timeout = expect_options["timeout"]
+        if timeout is not None and not math.isfinite(timeout):
+            raise Error("Out of range float values are not JSON compliant")
         if expect_options["isNot"]:
             message = message.replace("expected to", "expected not to")
             if title:

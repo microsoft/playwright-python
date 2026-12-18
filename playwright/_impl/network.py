@@ -83,7 +83,7 @@ from playwright._impl.isomorphic.url_match import (
     serialize_url_match,
     url_matches,
 )
-from playwright._impl.timeout_settings import NO_TIMEOUT
+from playwright._impl.timeout_settings import NO_TIMEOUT, TimeoutSettings
 from playwright._impl.utils.stack_trace import rewrite_error_message
 from playwright._impl.utils.tasks import completed, fire_and_forget
 from playwright._impl.utils.zones import Zone, current_zone
@@ -1112,11 +1112,15 @@ class WebSocket(ChannelOwner):
         guid: str,
         initializer: "channels.WebSocketInitializer",
     ) -> None:
+        from playwright._impl.worker import Worker
+
         super().__init__(parent, type, guid, initializer)
-        self._page: "Page"
+        self._page: Optional["Page"]
+        self._worker: Optional[Worker]
         self._is_closed: bool
         self._is_closed = False
-        self._page = cast("Page", parent)
+        self._worker = parent if isinstance(parent, Worker) else None
+        self._page = self._worker._page if self._worker else cast("Page", parent)
 
         # Python: the event is the payload, not { payload }.
 
@@ -1165,7 +1169,16 @@ class WebSocket(ChannelOwner):
         # the JS async function sets them up before its first await; the result is
         # the wait. optionsOrPredicate is the predicate and timeout parameters, and
         # the timeout settings return the timeout itself.
-        timeout_options = self._page._timeout_settings.timeout(timeout)
+        timeout_settings = (
+            self._page._timeout_settings
+            if self._page
+            else (
+                self._worker._context._timeout_settings
+                if self._worker and self._worker._context
+                else TimeoutSettings()
+            )
+        )
+        timeout_options = timeout_settings.timeout(timeout)
         waiter = Waiter.create_for_event(self, event)
         waiter.reject_on_timeout(
             timeout_options,
@@ -1175,11 +1188,16 @@ class WebSocket(ChannelOwner):
             waiter.reject_on_event(self, Events.WebSocket.Error, Error("Socket error"))
         if event != Events.WebSocket.Close:
             waiter.reject_on_event(self, Events.WebSocket.Close, Error("Socket closed"))
-        waiter.reject_on_event(
-            self._page,
-            Events.Page.Close,
-            lambda: self._page._close_error_with_reason(),
-        )
+        if self._page:
+            page = self._page
+            waiter.reject_on_event(
+                page, Events.Page.Close, lambda: page._close_error_with_reason()
+            )
+        if self._worker:
+            worker = self._worker
+            waiter.reject_on_event(
+                worker, Events.Worker.Close, lambda: worker._close_error_with_reason()
+            )
         wait = waiter.wait_for_event(self, event, predicate)
 
         async def result() -> Any:

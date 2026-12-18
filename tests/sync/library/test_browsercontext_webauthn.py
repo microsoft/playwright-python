@@ -258,16 +258,19 @@ def test_AU_021_should_seed_and_report_sign_count(
     fresh = context.credentials.create("fresh.example.com")
     assert fresh["signCount"] == 0
 
-    seeded = context.credentials.create(server.HOSTNAME, sign_count=41)
-    assert seeded["signCount"] == 41
+    seeded = context.credentials.create(server.HOSTNAME, sign_count=0xFFFFFFFD)
+    assert seeded["signCount"] == 0xFFFFFFFD
     context.credentials.install()
     page = context.new_page()
     page.goto(server.EMPTY_PAGE)
 
     # Each assertion increments the counter and reports the new value to the page.
-    assert assert_and_get_sign_count(page, server.HOSTNAME) == 42
-    assert assert_and_get_sign_count(page, server.HOSTNAME) == 43
-    assert context.credentials.get(id=seeded["id"]) == [{**seeded, "signCount": 43}]
+    assert assert_and_get_sign_count(page, server.HOSTNAME) == 0xFFFFFFFE
+    assert assert_and_get_sign_count(page, server.HOSTNAME) == 0xFFFFFFFF
+    assert assert_and_get_sign_count(page, server.HOSTNAME) == 0xFFFFFFFF
+    assert context.credentials.get(id=seeded["id"]) == [
+        {**seeded, "signCount": 0xFFFFFFFF}
+    ]
     assert context.credentials.get(id=fresh["id"]) == [fresh]
 
     # A captured credential continues from the same counter in another context.
@@ -277,7 +280,7 @@ def test_AU_021_should_seed_and_report_sign_count(
     context2.credentials.install()
     page2 = context2.new_page()
     page2.goto(server.EMPTY_PAGE)
-    assert assert_and_get_sign_count(page2, server.HOSTNAME) == 44
+    assert assert_and_get_sign_count(page2, server.HOSTNAME) == 0xFFFFFFFF
 
 
 def test_AU_022_should_reject_invalid_sign_count(
