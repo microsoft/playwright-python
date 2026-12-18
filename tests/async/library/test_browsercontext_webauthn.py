@@ -260,17 +260,18 @@ async def test_AU_021_should_seed_and_report_sign_count(
     fresh = await context.credentials.create("fresh.example.com")
     assert fresh["signCount"] == 0
 
-    seeded = await context.credentials.create(server.HOSTNAME, sign_count=41)
-    assert seeded["signCount"] == 41
+    seeded = await context.credentials.create(server.HOSTNAME, sign_count=0xFFFFFFFD)
+    assert seeded["signCount"] == 0xFFFFFFFD
     await context.credentials.install()
     page = await context.new_page()
     await page.goto(server.EMPTY_PAGE)
 
     # Each assertion increments the counter and reports the new value to the page.
-    assert await assert_and_get_sign_count(page, server.HOSTNAME) == 42
-    assert await assert_and_get_sign_count(page, server.HOSTNAME) == 43
+    assert await assert_and_get_sign_count(page, server.HOSTNAME) == 0xFFFFFFFE
+    assert await assert_and_get_sign_count(page, server.HOSTNAME) == 0xFFFFFFFF
+    assert await assert_and_get_sign_count(page, server.HOSTNAME) == 0xFFFFFFFF
     assert await context.credentials.get(id=seeded["id"]) == [
-        {**seeded, "signCount": 43}
+        {**seeded, "signCount": 0xFFFFFFFF}
     ]
     assert await context.credentials.get(id=fresh["id"]) == [fresh]
 
@@ -281,7 +282,7 @@ async def test_AU_021_should_seed_and_report_sign_count(
     await context2.credentials.install()
     page2 = await context2.new_page()
     await page2.goto(server.EMPTY_PAGE)
-    assert await assert_and_get_sign_count(page2, server.HOSTNAME) == 44
+    assert await assert_and_get_sign_count(page2, server.HOSTNAME) == 0xFFFFFFFF
 
 
 async def test_AU_022_should_reject_invalid_sign_count(

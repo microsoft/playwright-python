@@ -2344,7 +2344,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
             "arg": "SerializedArgument",
         },
         "updateSubscription": {
-            "event": {"type": "enum", "literals": ["console"]},
+            "event": {"type": "enum", "literals": ["console", "webSocket"]},
             "enabled": "boolean",
         },
     },

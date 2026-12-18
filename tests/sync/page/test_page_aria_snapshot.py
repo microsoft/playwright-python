@@ -81,7 +81,9 @@ def test_AR_003_should_snapshot_list_with_accessible_name(page: Page) -> None:
     )
 
 
-def test_AR_004_should_quote_names_that_look_like_regexes(page: Page) -> None:
+def test_AR_004_should_quote_names_and_properties_that_look_like_regexes(
+    page: Page,
+) -> None:
     page.set_content(
         """
     <nav>
@@ -98,11 +100,15 @@ def test_AR_004_should_quote_names_that_look_like_regexes(page: Page) -> None:
       - link "/":
         - /url: /
       - link "/docs/":
-        - /url: /docs/
+        - /url: "/docs/"
       - link "/a(b/":
-        - /url: /a(b/
+        - /url: "/a(b/"
   """,
     )
+    link = page.get_by_role("link", name="/docs/", exact=True)
+    snapshot = link.aria_snapshot()
+    link.evaluate("a => a.setAttribute('href', '/old/docs/')")
+    expect(link).not_to_match_aria_snapshot(snapshot, timeout=500)
 
 
 def test_AR_005_should_snapshot_complex(page: Page) -> None:
@@ -970,6 +976,12 @@ def test_AR_036_match_values_both_against_regex_and_string(page: Page) -> None:
     page.set_content('<a href="/auth?r=/">Log in</a>')
     check_and_match_snapshot(
         page.locator("body"),
+        """
+    - link "Log in":
+      - /url: "/auth?r=/"
+  """,
+    )
+    expect(page.locator("body")).to_match_aria_snapshot(
         """
     - link "Log in":
       - /url: /auth?r=/

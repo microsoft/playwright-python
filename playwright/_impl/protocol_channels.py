@@ -5586,7 +5586,7 @@ class WorkerChannel(Channel):
 
     def updateSubscription(
         self,
-        event: Literal["console"],
+        event: Literal["console", "webSocket"],
         enabled: bool,
         timeout: float = 0,
     ) -> Awaitable[None]:
@@ -5621,6 +5621,20 @@ class WorkerChannel(Channel):
 
     def offClose(self, handler: Callable[[], Any]) -> None:
         self._remove_event_listener("close", handler)
+
+    def onWebSocket(
+        self, handler: Callable[[channels.WorkerWebSocketEvent], Any]
+    ) -> None:
+        self._add_event_listener(
+            "webSocket",
+            handler,
+            lambda event: handler({"webSocket": event["webSocket"]}),
+        )
+
+    def offWebSocket(
+        self, handler: Callable[[channels.WorkerWebSocketEvent], Any]
+    ) -> None:
+        self._remove_event_listener("webSocket", handler)
 
 
 # The channel class for each protocol type name.

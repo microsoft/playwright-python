@@ -372,7 +372,10 @@ def test_HA_014_should_include_set_cookies(
         set_cookie_route(
             "name1=value1; HttpOnly",
             'name2="value2"',
-            "name3=value4; Path=/; Domain=example.com; Max-Age=1500",
+            "name3=value4; Path=/; Domain=example.com; Max-Age=1500; Expires=Wed, 01 Jan 2020 00:00:00 GMT",
+            "name4=value4; Expires=Wed, 01 Jan 2020 00:00:00 GMT; Max-Age=1500",
+            "name5=value5; Max-Age=",
+            "name6=value6; Max-Age=invalid; Expires=Wed, 01 Jan 2020 00:00:00 GMT",
         ),
     )
     har.page.goto(server.EMPTY_PAGE)
@@ -381,6 +384,13 @@ def test_HA_014_should_include_set_cookies(
     assert cookies[0] == {"name": "name1", "value": "value1", "httpOnly": True}
     assert cookies[1] == {"name": "name2", "value": '"value2"'}
     assert har_time_to_ms(cookies[2]["expires"]) > now_ms()
+    assert har_time_to_ms(cookies[3]["expires"]) > now_ms()
+    assert cookies[4] == {"name": "name5", "value": "value5"}
+    assert cookies[5] == {
+        "name": "name6",
+        "value": "value6",
+        "expires": "2020-01-01T00:00:00.000Z",
+    }
 
 
 def test_HA_015_should_include_set_cookies_without_equals_sign_as_nameless(
@@ -446,10 +456,8 @@ def test_HA_116_should_read_two_digit_expires_year_in_set_cookies(
 
 
 def test_HA_018_should_include_set_cookies_with_comma(
-    page_with_har: PageWithHar, server: Server, browser_name: str
+    page_with_har: PageWithHar, server: Server
 ) -> None:
-    if browser_name == "webkit":
-        pytest.skip('fixme: We get "name1=val, ue1, name2=val, ue2" as a header value')
     har = page_with_har()
     server.set_route(
         "/empty.html", set_cookie_route("name1=val, ue1", "name2=val, ue2")
@@ -717,7 +725,41 @@ def test_HA_030_should_calculate_time(
     har = page_with_har()
     har.page.goto(server.PREFIX + "/har.html")
     log = har.get_log()
-    assert log["entries"][0]["time"] > 0
+    entry = log["entries"][0]
+    assert entry["time"] > 0
+    assert entry["timings"]["ssl"] == -1
+    assert entry["time"] == pytest.approx(
+        sum(
+            max(entry["timings"].get(name) or 0, 0)
+            for name in ["blocked", "dns", "connect", "send", "wait", "receive"]
+        ),
+        abs=0.000005,
+        rel=0,
+    )
+
+
+def test_HA_117_should_calculate_https_time(
+    page_with_har: PageWithHar, https_server: Server
+) -> None:
+    har = page_with_har()
+    response = har.page.goto(https_server.EMPTY_PAGE)
+    log = har.get_log()
+    entry = log["entries"][0]
+    timings = entry["timings"]
+    assert response
+    if response.request.timing["secureConnectionStart"] == -1:
+        assert timings["ssl"] == -1
+    else:
+        assert timings["ssl"] > 0
+        assert timings["connect"] >= timings["ssl"]
+    assert entry["time"] == pytest.approx(
+        sum(
+            max(timings.get(name) or 0, 0)
+            for name in ["blocked", "dns", "connect", "send", "wait", "receive"]
+        ),
+        abs=0.000005,
+        rel=0,
+    )
 
 
 def test_HA_031_should_return_receive_time(
@@ -1560,6 +1602,23 @@ def test_HA_061_tracing_start_har_should_record_a_har_for_a_context_api_request_
         assert isinstance(timings[name], (int, float)) and not isinstance(
             timings[name], bool
         )
+
+    assert entry["time"] == pytest.approx(
+        sum(
+            max(timings.get(name) or 0, 0)
+            for name in ["blocked", "dns", "connect", "send", "wait", "receive"]
+        ),
+        abs=0.000005,
+        rel=0,
+    )
+    timing = response.timing
+    assert timings["connect"] == pytest.approx(
+        timing["connectEnd"] - timing["connectStart"], abs=0.000005, rel=0
+    )
+    assert timings["send"] + timings["wait"] == pytest.approx(
+        timing["responseStart"] - timing["requestStart"], abs=0.000005, rel=0
+    )
+    assert entry["time"] == pytest.approx(timing["responseEnd"], abs=0.000005, rel=0)
 
     assert "serverIPAddress" in entry
     assert entry["_serverPort"] == server.PORT

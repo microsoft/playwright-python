@@ -17,7 +17,7 @@
 import datetime
 import re
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 import pytest
 
@@ -256,17 +256,24 @@ def test_EX_199_to_have_js_property_pass_null(page: Page) -> None:
     expect(locator).to_have_js_property("foo", None)
 
 
-def test_EX_200_to_have_js_property_pass_nested(page: Page) -> None:
+def test_EX_200_to_have_js_property_pass_nested(
+    page: Page, sync_gather: Callable[..., Any]
+) -> None:
     page.set_content("<div></div>")
     page.eval_on_selector(
         "div",
-        "e => e.foo = { nested: { a: 1, b: 'string', c: new Date(1627503992000) } }",
+        """e => {
+          Object.assign(e, { foo: null });
+          setTimeout(() => Object.assign(e, { foo: { nested: { a: 1, b: 'string', c: new Date(1627503992000) } } }), 1000);
+        }""",
     )
     locator = page.locator("div")
-    expect(locator).to_have_js_property(
-        "foo.nested", {"a": 1, "b": "string", "c": js_date(1627503992000)}
+    sync_gather(
+        lambda: expect(locator).to_have_js_property(
+            "foo.nested", {"a": 1, "b": "string", "c": js_date(1627503992000)}
+        ),
+        lambda: expect(locator).to_have_js_property("foo.nested.a", 1),
     )
-    expect(locator).to_have_js_property("foo.nested.a", 1)
     expect(locator).to_have_js_property("foo.nested.b", "string")
     expect(locator).to_have_js_property("foo.nested.c", js_date(1627503992000))
 

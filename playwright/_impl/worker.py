@@ -31,6 +31,7 @@ from playwright._impl.events import Events
 from playwright._impl.isomorphic.manual_promise import LongStandingScope
 from playwright._impl.isomorphic.string_utils import js_string
 from playwright._impl.js_handle import JSHandle, parse_result, serialize_argument
+from playwright._impl.network import WebSocket
 from playwright._impl.timeout_settings import NO_TIMEOUT, TimeoutSettings
 from playwright._impl.waiter import Waiter
 
@@ -68,11 +69,17 @@ class Worker(ChannelOwner):
         self._set_event_to_subscription_mapping(
             {
                 Events.Worker.Console: "console",
+                Events.Worker.WebSocket: "webSocket",
             }
         )
         self._channel.onConsole(
             lambda event: self.emit(
                 Events.Worker.Console, ConsoleMessage(event, None, self, self)
+            )
+        )
+        self._channel.onWebSocket(
+            lambda event: self.emit(
+                Events.Worker.WebSocket, WebSocket.from_(event["webSocket"])
             )
         )
 
@@ -178,6 +185,15 @@ class Worker(ChannelOwner):
             asyncio.ensure_future(
                 self.wait_for_event(event=event, predicate=predicate, timeout=timeout)
             )
+        )
+
+    def expect_websocket(
+        self,
+        predicate: Optional[Callable[[WebSocket], Any]],
+        timeout: Optional[float],
+    ) -> EventContextManagerImpl[WebSocket]:
+        return self.expect_event(
+            event=Events.Worker.WebSocket, predicate=predicate, timeout=timeout
         )
 
     def __repr__(self) -> str:

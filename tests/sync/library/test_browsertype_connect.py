@@ -15,10 +15,13 @@
 """Port of tests/library/browsertype-connect.spec.ts."""
 
 import asyncio
+import errno
 import json
 import os
 import re
 import signal
+import socket
+import subprocess
 import threading
 import time
 import zipfile
@@ -65,8 +68,10 @@ def child_process() -> Generator[Callable[..., ChildProcess], None, None]:
     """Port of the childProcess fixture in tests/config/commonFixtures.ts."""
     processes: List[ChildProcess] = []
 
-    def start(command: List[str]) -> ChildProcess:
-        process = ChildProcess(command)
+    def start(
+        command: List[str], env: Optional[Dict[str, Optional[str]]] = None
+    ) -> ChildProcess:
+        process = ChildProcess(command, env=env)
         processes.append(process)
         return process
 
@@ -1931,3 +1936,39 @@ def test_BT_094_should_filter_local_paths_from_unsafe_launch_options(
 
     actions = trace_actions(read_trace(trace_path))
     assert "Frame.setContent" in actions
+
+
+def test_BT_111_should_only_listen_for_exposed_network_connections_on_loopback(
+    child_process: Callable[..., ChildProcess],
+    connect: Callable[..., Browser],
+    server: Server,
+) -> None:
+    node, cli = compute_driver_executable()
+    # Python: Node exposes the same cross-platform network interface list as upstream.
+    address = subprocess.check_output(
+        [
+            node,
+            "-p",
+            "Object.values(require('os').networkInterfaces()).flat().find(address => address?.family === 'IPv4' && !address.internal)?.address || ''",
+        ],
+        text=True,
+    ).strip()
+    if not address:
+        pytest.skip("Requires a non-loopback IPv4 address")
+
+    process = child_process([node, cli, "run-server"], env={"DEBUG": "pw:server"})
+    process.wait_for_output("Listening on ")
+    match = re.search(r"Listening on (.*)", process.output)
+    assert match
+    browser = connect(match[1].strip(), expose_network="<loopback>")
+    page = browser.new_page()
+    page.goto(server.EMPTY_PAGE)
+
+    process.wait_for_output("started socks proxy on port ")
+    match = re.search(r"started socks proxy on port (\d+)", process.output)
+    assert match
+    port = int(match[1])
+    with pytest.raises(ConnectionRefusedError) as exc_info:
+        with socket.create_connection((address, port)):
+            pass
+    assert exc_info.value.errno == errno.ECONNREFUSED

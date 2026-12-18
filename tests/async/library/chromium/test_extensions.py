@@ -19,12 +19,19 @@ import re
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional
+from typing import Any, AsyncGenerator, Awaitable, Callable, Dict, List, Optional, Union
 
 import pytest
 
 from playwright._impl._driver import compute_driver_executable
-from playwright.async_api import BrowserContext, BrowserType, CDPSession, Page, Worker
+from playwright.async_api import (
+    BrowserContext,
+    BrowserType,
+    CDPSession,
+    Page,
+    WebSocket,
+    Worker,
+)
 from tests.server import Server, TestServerRequest
 
 pytestmark = pytest.mark.only_browser("chromium")
@@ -275,6 +282,24 @@ async def test_CR_039_mv3_should_support_request_response_events_in_the_service_
     assert await response.text() == "<span>hello world!</span>"
     assert (await response.all_headers())["x-response-foobar"] == "BarFoo"
 
+    await context.close()
+
+
+async def test_CR_049_mv3_should_inspect_web_sockets_in_extension_service_workers(
+    launch_persistent_context: LaunchPersistentContext, assetdir: Path, server: Server
+) -> None:
+    context = await launch_persistent_context(assetdir / "extension-mv3-simple")
+    worker = await get_service_worker(context)
+    server.send_on_web_socket_connection(b"extension")
+    received: "asyncio.Future[Union[str, bytes]]" = asyncio.Future()
+
+    def on_socket(ws: WebSocket) -> None:
+        assert ws.url == f"ws://{server.HOST}/ws"
+        ws.once("framereceived", received.set_result)
+
+    worker.once("websocket", on_socket)
+    await worker.evaluate("url => { new WebSocket(url); }", f"ws://{server.HOST}/ws")
+    assert await received == "extension"
     await context.close()
 
 

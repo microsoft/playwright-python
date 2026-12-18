@@ -2147,3 +2147,7 @@ class WorkerConsoleEvent(TypedDict):
     args: List[JSHandleChannel]
     location: WorkerConsoleEventLocation
     timestamp: float
+
+
+class WorkerWebSocketEvent(TypedDict):
+    webSocket: WebSocketChannel

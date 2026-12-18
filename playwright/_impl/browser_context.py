@@ -370,6 +370,9 @@ class BrowserContext(ChannelOwner):
         self.emit(Events.BrowserContext.RequestFailed, request)
         if page:
             page.emit(Events.Page.RequestFailed, request)
+        response = request.existing_response
+        if response:
+            response._finished_promise.resolve(None)
 
     def _on_request_finished(
         self, params: "channels.BrowserContextRequestFinishedEvent"

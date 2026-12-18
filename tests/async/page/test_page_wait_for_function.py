@@ -34,6 +34,27 @@ async def test_WA_001_should_timeout(page: Page) -> None:
     assert (time.monotonic() - start_time) * 1000 >= timeout / 2
 
 
+async def test_WA_137_should_not_overflow_a_long_wait_for_timeout(page: Page) -> None:
+    finished = False
+
+    async def wait() -> Optional[Error]:
+        nonlocal finished
+        try:
+            await page.wait_for_timeout(2147483648)
+            finished = True
+        except Error as error:
+            return error
+        return None
+
+    promise = asyncio.create_task(wait())
+    await page.wait_for_timeout(50)
+    assert not finished
+    await page.close()
+    error = await promise
+    assert error
+    assert "closed" in error.message
+
+
 async def test_WA_002_should_accept_a_string(page: Page) -> None:
     async def watchdog() -> None:
         await page.wait_for_function("window.__FOO === 1")

@@ -254,13 +254,18 @@ async def test_EX_200_to_have_js_property_pass_nested(page: Page) -> None:
     await page.set_content("<div></div>")
     await page.eval_on_selector(
         "div",
-        "e => e.foo = { nested: { a: 1, b: 'string', c: new Date(1627503992000) } }",
+        """e => {
+          Object.assign(e, { foo: null });
+          setTimeout(() => Object.assign(e, { foo: { nested: { a: 1, b: 'string', c: new Date(1627503992000) } } }), 1000);
+        }""",
     )
     locator = page.locator("div")
-    await expect(locator).to_have_js_property(
-        "foo.nested", {"a": 1, "b": "string", "c": js_date(1627503992000)}
+    await asyncio.gather(
+        expect(locator).to_have_js_property(
+            "foo.nested", {"a": 1, "b": "string", "c": js_date(1627503992000)}
+        ),
+        expect(locator).to_have_js_property("foo.nested.a", 1),
     )
-    await expect(locator).to_have_js_property("foo.nested.a", 1)
     await expect(locator).to_have_js_property("foo.nested.b", "string")
     await expect(locator).to_have_js_property("foo.nested.c", js_date(1627503992000))
 

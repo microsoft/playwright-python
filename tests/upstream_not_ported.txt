@@ -120,6 +120,8 @@ NE-129      Tests utils.httpRequest, an internal of the Node.js playwright-core 
 NE-130      Tests utils.httpRequest and Node.js dns module behavior inside playwright-core (not reachable from the Python client).
 # library/page-clock
 CK-048      Calls clock.runFor(0.5); Python's Clock.run_for takes int | str (the docs type ticks as long|string), so a fractional tick count cannot be passed.
+# library/page-event-crash
+ER-024      Emits server-side CDP lifecycle events and reads the server frame manager through toImpl(page); the Python client can not reach these server internals.
 library/proxy-pattern               Tests parsePattern() of the Node.js utils bundle (SOCKS proxy pattern matcher), an internal with no Python API.
 # library/screenshot
 SS-080      Uses the __testHookBeforeScreenshot screenshot option, a JavaScript function that the server calls; upstream skips it in driver mode ('test hooks are not available in driver mode').
