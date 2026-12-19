@@ -39,6 +39,7 @@ from playwright._impl._api_structures import (
     ScreencastFrame,
     ScreencastSize,
 )
+from playwright._impl._back_links import back_links
 from playwright._impl.artifact import Artifact
 from playwright._impl.channel_owner import ApiCallOptions, api_call
 from playwright._impl.disposable import DisposableStub
@@ -54,6 +55,8 @@ if TYPE_CHECKING:  # pragma: no cover
 R = TypeVar("R")
 
 
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
 class Screencast:
     def __init__(self, page: "Page") -> None:
         self._page = page

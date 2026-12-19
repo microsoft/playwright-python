@@ -59,6 +59,7 @@ from playwright._impl._api_structures import (
     Position,
     ViewportSize,
 )
+from playwright._impl._back_links import weak_listener
 from playwright._impl._greenlets import (
     BindingGreenlet,
     LocatorHandlerGreenlet,
@@ -288,15 +289,25 @@ class Page(ChannelOwner):
 
         # Not ported: this.coverage = new Coverage(this._channel), JavaScript only.
 
+        # Python: weak_listener(). The page has these listeners, so a listener that
+        # refers to the page is a reference cycle.
         self.once(
             Events.Page.Close,
-            lambda _: self._closed_or_crashed_scope.close(
-                self._close_error_with_reason()
+            weak_listener(
+                self,
+                lambda page, _: page._closed_or_crashed_scope.close(
+                    page._close_error_with_reason()
+                ),
             ),
         )
         self.once(
             Events.Page.Crash,
-            lambda _: self._closed_or_crashed_scope.close(TargetClosedError()),
+            weak_listener(
+                self,
+                lambda page, _: page._closed_or_crashed_scope.close(
+                    TargetClosedError()
+                ),
+            ),
         )
 
         self._set_event_to_subscription_mapping(

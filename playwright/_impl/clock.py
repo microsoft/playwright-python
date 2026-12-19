@@ -31,6 +31,7 @@ from typing import (
     Union,
 )
 
+from playwright._impl._back_links import back_links
 from playwright._impl.channel_owner import ApiCallOptions, ApiZone, api_call
 from playwright._impl.errors import Error
 from playwright._impl.isomorphic.string_utils import js_string
@@ -42,6 +43,8 @@ if TYPE_CHECKING:  # pragma: no cover
 R = TypeVar("R")
 
 
+# Python: the context has this object; see back_links() in _back_links.py.
+@back_links("_browser_context")
 class Clock:
     def __init__(self, browser_context: "BrowserContext") -> None:
         self._browser_context = browser_context
