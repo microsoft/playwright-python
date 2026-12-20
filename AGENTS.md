@@ -34,9 +34,23 @@ python scripts/upstream.py checkout
 python -m build --wheel        # builds the driver from .upstream/ into playwright/driver/
 python -m build --sdist        # the driver without Node.js; runs with PLAYWRIGHT_NODEJS_PATH
 playwright install chromium    # not --with-deps: sudo is denied here
-./test.sh [browser]            # tests/sync and tests/async, under xvfb
-./scripts/lint.sh              # the Lint job of CI; run it before you commit
 ```
+
+On Linux, run both suites under Xvfb with `test.sh`:
+
+```sh
+./test.sh chromium
+```
+
+On macOS, `test.sh` needs the Linux tools `nproc` and `xvfb-run`. Run pytest
+directly instead, in separate processes:
+
+```sh
+pytest tests/sync --browser chromium
+pytest tests/async --browser chromium
+```
+
+Run `./scripts/lint.sh`, the Lint job of CI, before you commit.
 
 When `DRIVER_VERSION` changes, for example after a pull, run
 `python scripts/upstream.py checkout` and build again. Run `tests/sync` and
