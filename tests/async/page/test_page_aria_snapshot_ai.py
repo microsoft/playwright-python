@@ -1343,6 +1343,10 @@ async def test_AR_090_should_limit_depth(page: Page) -> None:
   """,
     )
 
+    await expect(page.get_by_ref("e7")).to_have_text("item2")
+    await page.get_by_ref("e3").click()
+    await expect(page.get_by_ref("e3")).to_have_text("item1")
+
 
 async def test_AR_091_should_annotate_aria_hidden_elements(page: Page) -> None:
     # https://github.com/microsoft/playwright/issues/42223

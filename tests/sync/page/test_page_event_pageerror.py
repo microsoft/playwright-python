@@ -407,3 +407,43 @@ def test_ER_022_should_not_fire_for_a_caught_fetch_rejected_by_a_pending_navigat
     error = error_info.value
     assert error.message == "genuine error"
     assert errors == ["genuine error"]
+
+
+def test_ER_025_should_capture_ten_frames_for_cross_origin_errors(
+    page: Page, server: Server, browser_name: str, browser_major_version: int
+) -> None:
+    if browser_name != "chromium" or browser_major_version < 155:
+        pytest.skip("Chromium reports cross-origin errors without an exception object.")
+
+    script_url = server.CROSS_PROCESS_PREFIX + "/deep-error.js"
+
+    def script(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/javascript")
+        request.write(
+            b"""function recurse(depth) {
+  if (depth)
+    recurse(depth - 1);
+  else
+    throw new Error('Deep error');
+}
+recurse(20);"""
+        )
+        request.finish()
+
+    def html(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+        request.write(f'<script src="{script_url}"></script>'.encode())
+        request.finish()
+
+    server.set_route("/deep-error.js", script)
+    server.set_route("/deep-error.html", html)
+    with page.expect_event("pageerror") as error_info:
+        page.goto(server.PREFIX + "/deep-error.html")
+    error = error_info.value
+    assert error.stack == "\n".join(
+        [
+            "Uncaught Error: Deep error",
+            f"    at recurse ({script_url}:5:11)",
+            *[f"    at recurse ({script_url}:3:5)"] * 9,
+        ]
+    )

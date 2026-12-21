@@ -845,6 +845,71 @@ def test_ST_017_should_roundtrip_indexed_db_values_and_keys_with(
     ]
 
 
+def test_ST_034_should_round_trip_typed_arrays_in_indexed_db(
+    page: Page, server: Server, context_factory: ContextFactory
+) -> None:
+    names = [
+        "Int8Array",
+        "Uint8Array",
+        "Uint8ClampedArray",
+        "Int16Array",
+        "Uint16Array",
+        "Int32Array",
+        "Uint32Array",
+        "Float16Array",
+        "Float32Array",
+        "Float64Array",
+        "BigInt64Array",
+        "BigUint64Array",
+    ]
+    page.goto(server.EMPTY_PAGE)
+    page.evaluate(
+        """names => new Promise((resolve, reject) => {
+    const request = indexedDB.open('typed-arrays', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('store');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction('store', 'readwrite');
+      const store = transaction.objectStore('store');
+      for (const name of names) {
+        const items = name.startsWith('Big') ? [1n, 2n, 3n] : [1, 2, 3];
+        // The array starts at the second item of its buffer.
+        store.put(new window[name](items).subarray(1), name);
+      }
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  })""",
+        names,
+    )
+    storage_state = page.context.storage_state(indexed_db=True)
+    context = context_factory(storage_state=storage_state)
+    restored_page = context.new_page()
+    restored_page.goto(server.EMPTY_PAGE)
+    entries = restored_page.evaluate(
+        """async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('typed-arrays', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const transaction = db.transaction('store', 'readonly');
+    const store = transaction.objectStore('store');
+    transaction.oncomplete = () => db.close();
+    const [keys, values] = await Promise.all([store.getAllKeys(), store.getAll()].map(request => new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })));
+    return keys.map((key, i) => [key, values[i].constructor.name, [...values[i]].join()]);
+  }"""
+    )
+    assert entries == [[name, name, "2,3"] for name in sorted(names)]
+
+
 def test_ST_033_should_read_indexed_db_values_in_the_encoding_of_older_versions(
     context_factory: ContextFactory, server: Server
 ) -> None:

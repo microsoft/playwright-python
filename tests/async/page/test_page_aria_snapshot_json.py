@@ -15,7 +15,7 @@
 """Port of tests/page/page-aria-snapshot-json.spec.ts."""
 
 import re
-from typing import Any, Callable, Dict, List, Optional, Union
+from typing import Any, Callable, Dict, List, Literal, Optional, Union
 
 from playwright.async_api import Page, expect
 from tests.server import Server, TestServerRequest
@@ -190,19 +190,91 @@ async def test_AR_102_should_mark_clickable_elements_with_cursor_in_ai_mode(
     assert must(button).get("cursor") == "pointer"
 
 
-async def test_AR_103_should_snapshot_iframes_in_ai_mode(page: Page) -> None:
+async def test_AR_103_should_snapshot_iframes_in_ai_mode(
+    page: Page, server: Server
+) -> None:
+    def outer(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+        request.write(
+            f"""
+      <button style="position:absolute;left:10px;top:15px;width:80px;height:20px">In frame</button>
+      <iframe style="position:absolute;left:30px;top:40px;width:200px;height:100px;border:3px solid;padding:9px"
+        src="{server.CROSS_PROCESS_PREFIX}/inner.html"></iframe>
+    """.encode()
+        )
+        request.finish()
+
+    def inner(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+        request.write(
+            b"""<button style="position:absolute;left:8px;top:8px;width:80px;height:20px" onclick="this.textContent='Clicked'">Nested</button>"""
+        )
+        request.finish()
+
+    server.set_route("/outer.html", outer)
+    server.set_route("/inner.html", inner)
     await page.set_content(
-        """
+        f"""
     <h1>Hello</h1>
-    <iframe srcdoc="<button>In frame</button>"></iframe>
+    <iframe style="position:absolute;left:400px;top:200px;width:300px;height:200px;border:5px solid;padding:7px"
+      src="{server.PREFIX}/outer.html"></iframe>
   """
     )
-    json = await page.aria_snapshot_json(mode="ai")
+    json = await page.aria_snapshot_json(mode="ai", boxes=True)
     iframe = find_node(json, lambda node: node["role"] == "iframe")
     assert must(iframe).get("ref")
     button = find_node(must(iframe)["children"], lambda node: node["role"] == "button")
     assert must(button).get("name") == "In frame"
     assert re.search(r"^f\d+e\d+$", must(button)["ref"])
+    assert must(button).get("box") == {"x": 422, "y": 227, "width": 80, "height": 20}
+    nested = must(
+        find_node(must(iframe)["children"], lambda node: node.get("name") == "Nested")
+    )
+    assert nested.get("box") == {"x": 462, "y": 272, "width": 80, "height": 20}
+    ai_locator_snapshot = await page.get_by_ref(nested["ref"]).aria_snapshot_json(
+        mode="ai", boxes=True
+    )
+    assert (
+        must(find_node(ai_locator_snapshot, lambda node: node["role"] == "button")).get(
+            "box"
+        )
+        == nested["box"]
+    )
+    locator_snapshot = await page.get_by_ref(nested["ref"]).aria_snapshot_json(
+        boxes=True
+    )
+    assert (
+        must(find_node(locator_snapshot, lambda node: node["role"] == "button")).get(
+            "box"
+        )
+        == nested["box"]
+    )
+    box = nested["box"]
+    await page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    await expect(
+        page.frame_locator("iframe").frame_locator("iframe").get_by_role("button")
+    ).to_have_text("Clicked")
+
+
+async def test_AR_180_should_snapshot_boxes_when_the_frame_has_no_bounding_box(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """<iframe srcdoc="<button style='position:absolute;left:10px;top:15px;width:80px;height:20px'>In frame</button>"></iframe>"""
+    )
+    button = page.frame_locator("iframe").locator("button")
+    await expect(button).to_have_count(1)
+    await page.locator("iframe").evaluate("iframe => iframe.style.display = 'none'")
+    assert await page.locator("iframe").bounding_box() is None
+    modes: List[Literal["default", "ai"]] = ["default", "ai"]
+    for mode in modes:
+        without_boxes = await button.aria_snapshot_json(mode=mode)
+        json = await button.aria_snapshot_json(mode=mode, boxes=True, timeout=2000)
+        assert [
+            {key: value for key, value in node.items() if key != "box"} for node in json
+        ] == without_boxes
+        if json:
+            assert json[0]["box"] == {"x": 10, "y": 15, "width": 80, "height": 20}
 
 
 async def test_AR_104_should_limit_depth(page: Page) -> None:

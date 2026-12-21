@@ -341,6 +341,7 @@ TYPES: Dict[str, Any] = {
             "urlRegexFlags": "string?",
             "harPath": "string?",
             "resourcesDir": "string?",
+            "recordOnRoute": "boolean?",
         },
     },
     "SerializedValue": {
@@ -370,6 +371,7 @@ TYPES: Dict[str, Any] = {
                             "ui16",
                             "i32",
                             "ui32",
+                            "f16",
                             "f32",
                             "f64",
                             "bi64",
@@ -714,7 +716,6 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "stopServer": {},
         "close": {"reason": "string?"},
         "killForTests": {},
-        "defaultUserAgentForTest": {},
         "newContext": {
             "noDefaultViewport": "boolean?",
             "viewport": {
@@ -1007,6 +1008,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "newPage": {"background": "boolean?"},
         "registerSelectorEngine": {"selectorEngine": "SelectorEngine"},
         "setTestIdAttributeName": {"testIdAttributeName": "string"},
+        "setUserAgent": {"userAgent": "string"},
         "setExtraHTTPHeaders": {"headers": {"type": "array", "items": "NameValue"}},
         "setGeolocation": {
             "geolocation": {
@@ -2327,6 +2329,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
         },
         "tracingStop": {},
         "harStart": {"page": "Page?", "options": "RecordHarOptions"},
+        "harRecordRequest": {"harId": "string", "request": "Request"},
         "harExport": {
             "harId": "string?",
             "mode": {"type": "enum", "literals": ["archive", "entries"]},

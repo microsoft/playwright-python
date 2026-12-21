@@ -316,15 +316,12 @@ class StreamReadResult(TypedDict):
 class BrowserInitializer(TypedDict):
     version: str
     name: str
+    userAgent: str
     browserName: Literal["chromium", "firefox", "webkit"]
 
 
 class BrowserStartServerResult(TypedDict):
     endpoint: str
-
-
-class BrowserDefaultUserAgentForTestResult(TypedDict):
-    userAgent: str
 
 
 class BrowserNewContextParamsViewport(TypedDict):
@@ -1921,6 +1918,7 @@ class RecordHarOptions(TypedDict):
     urlRegexFlags: NotRequired[str]
     harPath: NotRequired[str]
     resourcesDir: NotRequired[str]
+    recordOnRoute: NotRequired[bool]
 
 
 class CDPSessionSendResult(TypedDict):
@@ -1990,7 +1988,18 @@ class DialogInitializer(TypedDict):
 class SerializedValueTa(TypedDict):
     b: str
     k: Literal[
-        "i8", "ui8", "ui8c", "i16", "ui16", "i32", "ui32", "f32", "f64", "bi64", "bui64"
+        "i8",
+        "ui8",
+        "ui8c",
+        "i16",
+        "ui16",
+        "i32",
+        "ui32",
+        "f16",
+        "f32",
+        "f64",
+        "bi64",
+        "bui64",
     ]
 
 

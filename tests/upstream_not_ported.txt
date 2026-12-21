@@ -154,6 +154,15 @@ EX-255      the assertion `signal` (AbortSignal) option is JavaScript-only (docs
 EX-256      the assertion `signal` (AbortSignal) option is JavaScript-only (docs: %%-js-assertions-signal-%%).
 EX-257      the assertion `signal` (AbortSignal) option is JavaScript-only (docs: %%-js-assertions-signal-%%).
 EX-258      the assertion `signal` (AbortSignal) option is JavaScript-only (docs: %%-js-assertions-signal-%%).
+# page/page-evaluate
+EV-139      Checks a Float16Array round trip, including its client-side constructor; Python decodes typed arrays as lists and cannot send a Float16Array. The return-value cases are covered by EV-011.
+EV-140      Sends a sliced Float64Array from the client; Python has no Float64Array input (typed arrays decode as lists, and binary inputs are Uint8Array).
+EV-141      Sends an Int32Array from the client; Python has no Int32Array input.
+EV-142      Checks the byteOffset and backing buffer of a client-side typed array; Python returns a list, without either property.
+EV-143      Round-trips a Uint32Array from the client; Python has no Uint32Array input.
+EV-148      Checks base64 encoding of a Uint16Array sent from the client; Python has no Uint16Array input.
+# page/page-expose-function
+EF-030      Returns a Float32Array from an exposed client callback and checks its constructor in the page; Python callbacks receive and return lists, not Float32Array.
 # page/frame-evaluate
 FR-003      Reads the server-side execution context map through toImpl(page) (pageImpl.delegate._contextIdToContext); the Python client can not reach server internals.
 FR-004      Reads the server-side execution context map through toImpl(page) (pageImpl.delegate._contextIdToContext); the Python client can not reach server internals.

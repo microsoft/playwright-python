@@ -549,6 +549,10 @@ def test_CD_012_should_connect_over_a_ws_endpoint(
 def test_CD_013_should_send_extra_headers_with_connect_request(
     browser_type: BrowserType, server: Server
 ) -> None:
+    def on_connection(ws: WebSocketProtocol) -> None:
+        ws.events.once("message", lambda *_: ws.sendClose())
+
+    server.once_web_socket_connection(on_connection)
     with server.expect_request("/ws") as request_info:
         with suppress(Error):
             browser_type.connect_over_cdp(
@@ -557,7 +561,6 @@ def test_CD_013_should_send_extra_headers_with_connect_request(
                     "User-Agent": "Playwright",
                     "foo": "bar",
                 },
-                timeout=100,
             )
     request = request_info.value
     assert request.getHeader("user-agent") == "Playwright"
@@ -571,7 +574,6 @@ def test_CD_013_should_send_extra_headers_with_connect_request(
                     "User-Agent": "Playwright",
                     "foo": "bar",
                 },
-                timeout=100,
             )
     request = request_info.value
     assert request.getHeader("user-agent") == "Playwright"
@@ -611,6 +613,10 @@ def test_CD_016_should_send_default_user_agent_header_with_connect_request(
     user_agent = user_agent_request.value.getHeader("user-agent")
     assert user_agent
 
+    def on_connection(ws: WebSocketProtocol) -> None:
+        ws.events.once("message", lambda *_: ws.sendClose())
+
+    server.once_web_socket_connection(on_connection)
     with server.expect_request("/ws") as request_info:
         with suppress(Error):
             browser_type.connect_over_cdp(
@@ -618,7 +624,6 @@ def test_CD_016_should_send_default_user_agent_header_with_connect_request(
                 headers={
                     "foo": "bar",
                 },
-                timeout=100,
             )
     request = request_info.value
     assert request.getHeader("user-agent") == user_agent

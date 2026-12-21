@@ -20,20 +20,54 @@ and the body are base64 strings on the wire. [Symbol.asyncDispose]() is not port
 
 import base64
 import os
-from typing import TYPE_CHECKING, Dict, Literal, Optional, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Dict, Literal, Optional, Pattern, Union, cast
 
 from playwright._impl.errors import Error
 from playwright._impl.isomorphic.url_match import URLMatch
+from playwright._impl.timeout_settings import NO_TIMEOUT
 from playwright._impl.utils.debug_logger import debug_logger
 from playwright._impl.utils.tasks import fire_and_forget
 
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.browser_context import BrowserContext
     from playwright._impl.local_utils import LocalUtils
-    from playwright._impl.network import Route
+    from playwright._impl.network import Request, Route, RouteHandlerCallback
     from playwright._impl.page import Page
+    from playwright._impl.tracing import Tracing
 
 HarNotFoundAction = Literal["abort", "fallback"]
+
+
+async def create_har_update_handler(
+    tracing: "Tracing",
+    har: Union[str, Path],
+    page: Optional["Page"],
+    url: Optional[Union[str, Pattern[str]]],
+    update_content: Optional[Literal["attach", "embed"]],
+    update_mode: Optional[Literal["minimal", "full"]],
+) -> "RouteHandlerCallback":
+    har_id = await tracing._record_into_har(
+        har=har,
+        page=page,
+        url=url,
+        update_content=update_content,
+        update_mode=update_mode,
+        resources_dir=None,
+        record_on_route=True,
+    )
+
+    # Python: an implementation route handler receives the request as a second argument.
+    async def handler(route: "Route", request: "Request") -> None:
+        try:
+            await tracing._channel.harRecordRequest(
+                harId=har_id, request=route.request._channel, timeout=NO_TIMEOUT
+            )
+        except Exception:
+            pass
+        await route.fallback(url=None, method=None, headers=None, post_data=None)
+
+    return handler
 
 
 class HarRouter:

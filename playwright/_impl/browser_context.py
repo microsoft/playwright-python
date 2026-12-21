@@ -81,7 +81,7 @@ from playwright._impl.events import Events
 from playwright._impl.fetch import APIRequestContext
 from playwright._impl.file_utils import mkdir_if_needed
 from playwright._impl.frame import Frame
-from playwright._impl.har_router import HarRouter
+from playwright._impl.har_router import HarRouter, create_har_update_handler
 from playwright._impl.isomorphic.headers import headers_object_to_array
 from playwright._impl.isomorphic.string_utils import js_string
 from playwright._impl.isomorphic.url_match import URLMatch, url_matches_equal
@@ -340,6 +340,7 @@ class BrowserContext(ChannelOwner):
             ),
             update_mode=record_har_mode if record_har_mode is not None else "full",
             resources_dir=None,
+            record_on_route=None,
         )
 
     def _on_page(self, page: Page) -> None:
@@ -532,6 +533,10 @@ class BrowserContext(ChannelOwner):
             headers=headers_object_to_array(headers), timeout=NO_TIMEOUT
         )
 
+    async def set_user_agent(self, user_agent: str) -> None:
+        await self._channel.setUserAgent(userAgent=user_agent, timeout=NO_TIMEOUT)
+        self._options["userAgent"] = user_agent
+
     async def set_offline(self, offline: bool) -> None:
         await self._channel.setOffline(offline=offline, timeout=NO_TIMEOUT)
 
@@ -636,15 +641,12 @@ class BrowserContext(ChannelOwner):
         if not local_utils:
             raise Error("Route from har is not supported in thin clients")
         if update:
-            # Python: _record_into_har() takes the url, update_content and update_mode
-            # options of the options object.
-            await self.tracing._record_into_har(
-                har=har,
-                page=None,
-                url=url,
-                update_content=update_content,
-                update_mode=update_mode,
-                resources_dir=None,
+            await self.route(
+                url or "**/*",
+                await create_har_update_handler(
+                    self.tracing, har, None, url, update_content, update_mode
+                ),
+                times=None,
             )
             return
         # Python: the path can be a pathlib.Path.

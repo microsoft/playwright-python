@@ -774,18 +774,6 @@ class BrowserChannel(Channel):
     ) -> Awaitable[None]:
         return self._call("killForTests", {}, timeout, None, is_internal=True)
 
-    def defaultUserAgentForTest(
-        self,
-        timeout: float = 0,
-    ) -> Awaitable[channels.BrowserDefaultUserAgentForTestResult]:
-        return self._call(
-            "defaultUserAgentForTest",
-            {},
-            timeout,
-            lambda result: {"userAgent": result["userAgent"]},
-            is_internal=True,
-        )
-
     def newContext(
         self,
         noDefaultViewport: Optional[bool],
@@ -1148,6 +1136,13 @@ class BrowserContextChannel(Channel):
             None,
             is_internal=True,
         )
+
+    def setUserAgent(
+        self,
+        userAgent: str,
+        timeout: float = 0,
+    ) -> Awaitable[None]:
+        return self._call("setUserAgent", {"userAgent": userAgent}, timeout, None)
 
     def setExtraHTTPHeaders(
         self,
@@ -5534,6 +5529,20 @@ class TracingChannel(Channel):
             {"page": page, "options": options},
             timeout,
             lambda result: {"harId": result["harId"]},
+            is_internal=True,
+        )
+
+    def harRecordRequest(
+        self,
+        harId: str,
+        request: RequestChannel,
+        timeout: float = 0,
+    ) -> Awaitable[None]:
+        return self._call(
+            "harRecordRequest",
+            {"harId": harId, "request": request},
+            timeout,
+            None,
             is_internal=True,
         )
 

@@ -16,6 +16,7 @@
 
 import asyncio
 import datetime
+import os
 import re
 from pathlib import Path
 
@@ -251,6 +252,9 @@ async def test_EX_199_to_have_js_property_pass_null(page: Page) -> None:
 
 
 async def test_EX_200_to_have_js_property_pass_nested(page: Page) -> None:
+    if os.environ.get("PW_CLOCK") == "frozen":
+        pytest.skip("The property is set after 1 second.")
+
     await page.set_content("<div></div>")
     await page.eval_on_selector(
         "div",
