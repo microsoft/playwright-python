@@ -2016,6 +2016,18 @@ class Browser(AsyncContextManager):
         await self._impl_obj.unbind()
 
     @property
+    def user_agent(self) -> str:
+        """Browser.user_agent
+
+        Returns the browser's default user agent. This value is not affected by user agent overrides in browser contexts.
+
+        Returns
+        -------
+        str
+        """
+        return mapping.from_maybe_impl(self._impl_obj.user_agent)
+
+    @property
     def version(self) -> str:
         """Browser.version
 
@@ -3432,6 +3444,9 @@ class BrowserContext(AsyncContextManager):
         update : Union[bool, None]
             If specified, updates the given HAR with the actual network information instead of serving from file. The file is
             written to disk when `browser_context.close()` is called.
+
+            Only requests that reach this handler in the route chain are recorded. Requests handled by another route before
+            reaching this handler are not recorded. See `route.fallback()` for the order of the handlers.
         update_content : Union["attach", "embed", None]
             Optional setting to control resource content management. If `attach` is specified, resources are persisted as
             separate files or entries in the ZIP archive. If `embed` is specified, content is stored inline the HAR file.
@@ -3671,6 +3686,19 @@ class BrowserContext(AsyncContextManager):
         """
 
         await self._impl_obj.set_storage_state(storage_state=storage_state)
+
+    async def set_user_agent(self, user_agent: str) -> None:
+        """BrowserContext.set_user_agent
+
+        Changes the user agent for all existing pages and pages created later in this browser context.
+
+        Parameters
+        ----------
+        user_agent : str
+            The user agent to use in this browser context.
+        """
+
+        await self._impl_obj.set_user_agent(user_agent=user_agent)
 
     async def storage_state(
         self,
@@ -20377,6 +20405,9 @@ class Page(AsyncContextManager):
         update : Union[bool, None]
             If specified, updates the given HAR with the actual network information instead of serving from file. The file is
             written to disk when `browser_context.close()` is called.
+
+            Only requests that reach this handler in the route chain are recorded. Requests handled by another route before
+            reaching this handler are not recorded. See `route.fallback()` for the order of the handlers.
         update_content : Union["attach", "embed", None]
             Optional setting to control resource content management. If `attach` is specified, resources are persisted as
             separate files or entries in the ZIP archive. If `embed` is specified, content is stored inline the HAR file.

@@ -21,7 +21,7 @@ import math
 import os
 import re
 import struct
-from typing import Any, Awaitable, Callable, List
+from typing import Any, Awaitable, Callable, List, Tuple
 from urllib.parse import urlparse
 
 import pytest
@@ -136,7 +136,7 @@ async def test_EV_010_should_transfer_arrays_as_arrays_not_objects(
 async def test_EV_011_should_transfer_typed_arrays(page: Page) -> None:
     # Python has no typed arrays to pass as an argument: the page makes them,
     # and they come back as lists.
-    test_cases = [
+    test_cases: List[Tuple[str, List[float]]] = [
         ("new Int8Array([1, 2, 3])", [1, 2, 3]),
         ("new Uint8Array([1, 2, 3])", [1, 2, 3]),
         ("new Uint8ClampedArray([1, 2, 3])", [1, 2, 3]),
@@ -144,6 +144,10 @@ async def test_EV_011_should_transfer_typed_arrays(page: Page) -> None:
         ("new Uint16Array([1, 2, 3])", [1, 2, 3]),
         ("new Int32Array([1, 2, 3])", [1, 2, 3]),
         ("new Uint32Array([1, 2, 3])", [1, 2, 3]),
+        (
+            "new Float16Array([1.5, -2.25, 65504, 2 ** -24, -0, Infinity, -Infinity, NaN])",
+            [1.5, -2.25, 65504, 2**-24, -0.0, math.inf, -math.inf, math.nan],
+        ),
         ("new Float32Array([1.1, 2.2, 3.3])", float32(1.1, 2.2, 3.3)),
         ("new Float64Array([1.1, 2.2, 3.3])", [1.1, 2.2, 3.3]),
         ("new BigInt64Array([1n, 2n, 3n])", [1, 2, 3]),
@@ -151,7 +155,75 @@ async def test_EV_011_should_transfer_typed_arrays(page: Page) -> None:
     ]
     for typed_array, expected in test_cases:
         result = await page.evaluate(f"() => {typed_array}")
-        assert result == expected, typed_array
+        assert len(result) == len(expected), typed_array
+        assert all(
+            object_is(actual, wanted) if isinstance(wanted, float) else actual == wanted
+            for actual, wanted in zip(result, expected)
+        ), typed_array
+
+
+async def test_EV_144_should_transfer_a_typed_array_of_a_subclass(page: Page) -> None:
+    result = await page.evaluate(
+        """() => {
+    class Vector extends Float32Array {}
+    return new Vector([1.5, 2.5]);
+  }"""
+    )
+    # Python: typed arrays are returned as lists; bytes are sent as Uint8Array.
+    assert result == [1.5, 2.5]
+    assert await page.evaluate("a => [a.constructor.name, ...a]", bytes([1, 2, 3])) == [
+        "Uint8Array",
+        1,
+        2,
+        3,
+    ]
+
+
+async def test_EV_145_should_return_a_typed_array_from_another_frame(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    result = await page.evaluate(
+        """() => {
+    const iframe = document.createElement('iframe');
+    document.body.appendChild(iframe);
+    return new iframe.contentWindow.Float64Array([1.5, 2.5]);
+  }"""
+    )
+    # Python: typed arrays are returned as lists.
+    assert result == [1.5, 2.5]
+
+
+async def test_EV_146_should_return_a_typed_array_with_redefined_properties(
+    page: Page,
+) -> None:
+    result = await page.evaluate(
+        """() => {
+    const array = new Int16Array([1, -2, 3]);
+    Object.defineProperty(array, 'constructor', { value: Uint8Array });
+    Object.defineProperty(array, 'buffer', { value: new ArrayBuffer(1) });
+    Object.defineProperty(array, 'byteLength', { value: 1 });
+    return array;
+  }"""
+    )
+    # Python: typed arrays are returned as lists.
+    assert result == [1, -2, 3]
+
+
+async def test_EV_147_should_return_a_typed_array_over_a_shared_buffer(
+    page: Page,
+) -> None:
+    result = await page.evaluate(
+        """() => {
+    // The memory of WebAssembly gives a SharedArrayBuffer without the cross-origin isolation.
+    const memory = new WebAssembly.Memory({ initial: 1, maximum: 1, shared: true });
+    const array = new Uint8Array(memory.buffer, 16, 3);
+    array.set([1, 2, 3]);
+    return array;
+  }"""
+    )
+    # Python: typed arrays are returned as lists.
+    assert result == [1, 2, 3]
 
 
 async def test_EV_012_should_transfer_bigint(page: Page) -> None:

@@ -652,6 +652,7 @@ scheme["BrowserInitializer"] = t_object(
     {
         "version": t_string,
         "name": t_string,
+        "userAgent": t_string,
         "browserName": t_enum(["chromium", "firefox", "webkit"]),
     }
 )
@@ -688,12 +689,6 @@ scheme["BrowserCloseParams"] = t_object(
 scheme["BrowserCloseResult"] = t_optional(t_object({}))
 scheme["BrowserKillForTestsParams"] = t_optional(t_object({}))
 scheme["BrowserKillForTestsResult"] = t_optional(t_object({}))
-scheme["BrowserDefaultUserAgentForTestParams"] = t_optional(t_object({}))
-scheme["BrowserDefaultUserAgentForTestResult"] = t_object(
-    {
-        "userAgent": t_string,
-    }
-)
 scheme["BrowserNewContextParams"] = t_object(
     {},
     {
@@ -1294,6 +1289,12 @@ scheme["BrowserContextSetTestIdAttributeNameParams"] = t_object(
     }
 )
 scheme["BrowserContextSetTestIdAttributeNameResult"] = t_optional(t_object({}))
+scheme["BrowserContextSetUserAgentParams"] = t_object(
+    {
+        "userAgent": t_string,
+    }
+)
+scheme["BrowserContextSetUserAgentResult"] = t_optional(t_object({}))
 scheme["BrowserContextSetExtraHTTPHeadersParams"] = t_object(
     {
         "headers": t_array(t_type("NameValue")),
@@ -4743,6 +4744,7 @@ scheme["RecordHarOptions"] = t_object(
         "urlRegexFlags": t_string,
         "harPath": t_string,
         "resourcesDir": t_string,
+        "recordOnRoute": t_boolean,
     },
 )
 scheme["CDPSessionInitializer"] = t_optional(t_object({}))
@@ -4902,6 +4904,7 @@ scheme["SerializedValue"] = t_object(
                         "ui16",
                         "i32",
                         "ui32",
+                        "f16",
                         "f32",
                         "f64",
                         "bi64",
@@ -5096,6 +5099,13 @@ scheme["TracingHarStartResult"] = t_object(
         "harId": t_string,
     }
 )
+scheme["TracingHarRecordRequestParams"] = t_object(
+    {
+        "harId": t_string,
+        "request": t_channel(["Request"]),
+    }
+)
+scheme["TracingHarRecordRequestResult"] = t_optional(t_object({}))
 scheme["TracingHarExportParams"] = t_object(
     {
         "mode": t_enum(["archive", "entries"]),

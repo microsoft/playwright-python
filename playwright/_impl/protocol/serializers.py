@@ -278,7 +278,7 @@ def _access_chain_to_display_string(access_chain: List[Union[str, int]]) -> str:
     return f' at position "{chain_string}"' if chain_string else ""
 
 
-# typedArrayKindToConstructor in serializers.ts, as the struct format of an item.
+# Python: typedArrays.ts constructors as the struct format of an item.
 _typed_array_kind_to_format: Dict[str, str] = {
     "i8": "b",
     "ui8": "B",
@@ -287,6 +287,7 @@ _typed_array_kind_to_format: Dict[str, str] = {
     "ui16": "H",
     "i32": "i",
     "ui32": "I",
+    "f16": "e",
     "f32": "f",
     "f64": "d",
     "bi64": "q",

@@ -853,6 +853,7 @@ async def test_TR_022_should_not_stall_on_dialogs(
         ("scale", 1024, 768),
     ],
 )
+@pytest.mark.slow
 async def test_TR_023_should_produce_screencast_frames(
     context_factory: Callable[..., Awaitable[BrowserContext]],
     browser_name: str,

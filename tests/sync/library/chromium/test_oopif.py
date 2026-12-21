@@ -443,6 +443,8 @@ def test_OO_019_element_handle_bounding_box_should_work(
         iframe.style.height = '520px';
         iframe.style.marginLeft = '42px';
         iframe.style.marginTop = '17px';
+        iframe.style.border = '5px solid';
+        iframe.style.padding = '7px';
       }""",
     )
     page.frames[1].goto(page.frames[1].url)
@@ -452,8 +454,13 @@ def test_OO_019_element_handle_bounding_box_should_work(
     assert handle1
     poll(
         handle1.bounding_box,
-        {"x": 100 + 42, "y": 50 + 17, "width": 50, "height": 50},
+        {"x": 100 + 42 + 12, "y": 50 + 17 + 12, "width": 50, "height": 50},
     )
+    handle1.evaluate(
+        "element => window.addEventListener('click', event => element.textContent = `${event.clientX},${event.clientY}`)"
+    )
+    handle1.click()
+    assert handle1.text_content() == "125,75"
 
     with page.frames[1].expect_navigation():
         page.evaluate("goLocal()")
@@ -462,7 +469,7 @@ def test_OO_019_element_handle_bounding_box_should_work(
     assert handle2
     poll(
         handle2.bounding_box,
-        {"x": 100 + 42, "y": 50 + 17, "width": 50, "height": 50},
+        {"x": 100 + 42 + 12, "y": 50 + 17 + 12, "width": 50, "height": 50},
     )
 
 

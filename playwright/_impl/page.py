@@ -91,7 +91,7 @@ from playwright._impl.events import Events
 from playwright._impl.file_chooser import FileChooser
 from playwright._impl.file_utils import mkdir_if_needed
 from playwright._impl.frame import Frame, verify_load_state
-from playwright._impl.har_router import HarRouter
+from playwright._impl.har_router import HarRouter, create_har_update_handler
 from playwright._impl.input import Keyboard, Mouse, Touchscreen
 from playwright._impl.internal_structures import AriaRole
 from playwright._impl.isomorphic.headers import headers_object_to_array
@@ -939,13 +939,17 @@ class Page(ChannelOwner):
         if not local_utils:
             raise Error("Route from har is not supported in thin clients")
         if update:
-            await self._browser_context.tracing._record_into_har(
-                har=har,
-                page=self,
-                url=url,
-                update_content=update_content,
-                update_mode=update_mode,
-                resources_dir=None,
+            await self.route(
+                url or "**/*",
+                await create_har_update_handler(
+                    self._browser_context.tracing,
+                    har,
+                    self,
+                    url,
+                    update_content,
+                    update_mode,
+                ),
+                times=None,
             )
             return
         # Python: har can be a Path.

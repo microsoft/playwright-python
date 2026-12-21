@@ -82,6 +82,37 @@ def test_UA_007_should_preserve_custom_user_agent_in_route_fetch(
     assert received_request.getHeader("user-agent") == "my-custom-user-agent"
 
 
+def test_UA_008_should_change_user_agent_for_existing_and_new_pages(
+    context_factory: Callable[..., BrowserContext],
+    browser: Browser,
+    server: Server,
+    sync_gather: Callable,
+) -> None:
+    context = context_factory(user_agent="original-user-agent")
+    page = context.new_page()
+    page.goto(server.EMPTY_PAGE)
+    default_user_agent = browser.user_agent
+    context.set_user_agent("updated-user-agent")
+    assert page.evaluate("() => navigator.userAgent") == "updated-user-agent"
+
+    # Python: the server's async waiter uses the page's event loop.
+    def server_request() -> TestServerRequest:
+        future = page._loop.create_task(server.wait_for_request("/empty.html"))
+        wait_for_future(page._loop, page._dispatcher_fiber, future)
+        return future.result()
+
+    new_page = context.new_page()
+    for p in [page, new_page]:
+        request, _ = sync_gather(server_request, lambda: p.goto(server.EMPTY_PAGE))
+        assert request.getHeader("user-agent") == "updated-user-agent"
+        assert p.evaluate("() => navigator.userAgent") == "updated-user-agent"
+    request, _ = sync_gather(
+        server_request, lambda: context.request.get(server.EMPTY_PAGE)
+    )
+    assert request.getHeader("user-agent") == "updated-user-agent"
+    assert browser.user_agent == default_user_agent
+
+
 def test_UA_002_should_work_for_subframes(
     browser: Browser, server: Server, utils: Utils
 ) -> None:

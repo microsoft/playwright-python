@@ -577,14 +577,17 @@ async def test_BT_048_should_send_default_user_agent_and_x_playwright_browser_he
     await request_context.dispose()
     user_agent = user_agent_request.value.getHeader("user-agent")
 
-    server.once_web_socket_connection(server_web_sockets.append)
+    def on_connection(ws: WebSocketProtocol) -> None:
+        server_web_sockets.append(ws)
+        ws.sendClose()
+
+    server.once_web_socket_connection(on_connection)
     with suppress(Error):
         await connect(
             f"ws://localhost:{server.PORT}/ws",
             headers={
                 "foo": "bar",
             },
-            timeout=100,
         )
     request = server_web_sockets[0].http_headers
     assert request["user-agent"] == user_agent

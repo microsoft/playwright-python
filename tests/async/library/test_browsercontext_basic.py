@@ -592,8 +592,7 @@ async def test_BC_029_should_emulate_media_in_cross_process_iframe(
 
 
 async def test_BC_030_default_user_agent(browser: Browser, page: Page) -> None:
-    result = await browser._impl_obj._channel.defaultUserAgentForTest()
-    assert await page.evaluate("() => navigator.userAgent") == result["userAgent"]
+    assert await page.evaluate("() => navigator.userAgent") == browser.user_agent
 
 
 async def test_BC_031_should_create_two_pages_in_parallel_in_various_contexts(

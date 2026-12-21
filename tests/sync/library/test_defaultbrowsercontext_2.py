@@ -334,9 +334,8 @@ def test_DC_037_should_support_har_option(
 def test_DC_038_user_agent_is_up_to_date(
     launch_persistent: LaunchPersistent, browser: Browser
 ) -> None:
-    result = browser._sync(browser._impl_obj._channel.defaultUserAgentForTest())
     context, page = launch_persistent()
-    assert page.evaluate("() => navigator.userAgent") == result["userAgent"]
+    assert page.evaluate("() => navigator.userAgent") == browser.user_agent
     context.close()
 
 

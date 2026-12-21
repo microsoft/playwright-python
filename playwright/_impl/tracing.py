@@ -202,6 +202,7 @@ class Tracing(ChannelOwner):
             update_content=content if content is not None else default_content,
             update_mode=mode if mode is not None else "full",
             resources_dir=resources_dir,
+            record_on_route=None,
         )
         return DisposableStub(lambda: self.stop_har(), self)
 
@@ -221,6 +222,7 @@ class Tracing(ChannelOwner):
         update_content: Optional[Literal["attach", "embed", "omit"]],
         update_mode: Optional[Literal["minimal", "full"]],
         resources_dir: Optional[Union[str, Path]],
+        record_on_route: Optional[bool],
     ) -> str:
         har = os.path.abspath(har)
         resources_dir = os.path.abspath(resources_dir) if resources_dir else None
@@ -236,6 +238,7 @@ class Tracing(ChannelOwner):
             "mode": update_mode if update_mode is not None else "minimal",
             "harPath": None if is_zip else har,
             "resourcesDir": resources_dir,
+            "recordOnRoute": record_on_route,
         }
         har_id = (
             await self._channel.harStart(

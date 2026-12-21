@@ -21,6 +21,7 @@ Python differences:
   options in _options have their Python names too.
 - A JS Set keeps the order of insertion: _contexts is a dict with None values.
 - There is no logger option, so the logger is always None.
+- user_agent(), like version(), is a property in the Python API.
 - Not ported: [Symbol.asyncDispose]() (JavaScript only).
 """
 
@@ -290,6 +291,10 @@ class Browser(ChannelOwner):
     @property
     def version(self) -> str:
         return self._initializer["version"]
+
+    @property
+    def user_agent(self) -> str:
+        return self._initializer["userAgent"]
 
     async def bind(
         self,

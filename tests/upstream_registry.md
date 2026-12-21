@@ -316,6 +316,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `AR-177` | `library/role-utils.spec.ts` | should fall back to aria-label when aria-labelledby gives only whitespace |
 | `AR-178` | `page/to-match-aria-snapshot.spec.ts` | active attribute |
 | `AR-179` | `page/to-match-aria-snapshot.spec.ts` | should distinguish empty and omitted accessible names |
+| `AR-180` | `page/page-aria-snapshot-json.spec.ts` | should snapshot boxes when the frame has no bounding box |
 
 ### AT — Add script and style tags
 
@@ -1902,6 +1903,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `EF-027` | `library/browsercontext-expose-function.spec.ts` | should work with CSP |
 | `EF-028` | `library/browsercontext-expose-function.spec.ts` | should call binding from pagehide handler when navigating away |
 | `EF-029` | `page/page-expose-function.spec.ts` | should not crash when the page closes during exposeBinding |
+| `EF-030` | `page/page-expose-function.spec.ts` | should transfer typed arrays |
 
 ### EH — ElementHandle
 
@@ -2093,6 +2095,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `ER-022` | `page/page-event-pageerror.spec.ts` | should not fire for a caught fetch rejected by a pending navigation |
 | `ER-023` | `library/page-event-crash.spec.ts` | should report navigation after a crash |
 | `ER-024` | `library/page-event-crash.spec.ts` | should remove child frames after a crash |
+| `ER-025` | `page/page-event-pageerror.spec.ts` | should capture ten frames for cross-origin errors |
 
 ### ES — Eval on selector
 
@@ -2276,6 +2279,16 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `EV-136` | `page/page-evaluate-no-stall.spec.ts` | should throw while pending navigation |
 | `EV-137` | `page/page-evaluate-no-stall.spec.ts` | should throw when no main execution context |
 | `EV-138` | `page/page-evaluate.spec.ts` | should pass a deeply nested argument |
+| `EV-139` | `page/page-evaluate.spec.ts` | should transfer Float16Array |
+| `EV-140` | `page/page-evaluate.spec.ts` | should transfer a part of a typed array |
+| `EV-141` | `page/page-evaluate.spec.ts` | should transfer an empty typed array |
+| `EV-142` | `page/page-evaluate.spec.ts` | should return a typed array with its own buffer |
+| `EV-143` | `page/page-evaluate.spec.ts` | should transfer a large typed array |
+| `EV-144` | `page/page-evaluate.spec.ts` | should transfer a typed array of a subclass |
+| `EV-145` | `page/page-evaluate.spec.ts` | should return a typed array from another frame |
+| `EV-146` | `page/page-evaluate.spec.ts` | should return a typed array with redefined properties |
+| `EV-147` | `page/page-evaluate.spec.ts` | should return a typed array over a shared buffer |
+| `EV-148` | `page/page-evaluate.spec.ts` | should transfer typed arrays in a browser without base64 methods |
 
 ### EX — Expect
 
@@ -3205,6 +3218,12 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `HA-115` | `library/har.spec.ts` | tracing.startHar › should wait for response bodies added while flushing |
 | `HA-116` | `library/har.spec.ts` | should read two-digit Expires year in set-cookies |
 | `HA-117` | `library/har.spec.ts` | should calculate HTTPS time |
+| `HA-118` | `library/browsercontext-har.spec.ts` | should only update har for requests reaching the page route |
+| `HA-119` | `library/browsercontext-har.spec.ts` | should update and replay a mock after the har route |
+| `HA-120` | `library/browsercontext-har.spec.ts` | should update and replay har with fallback URL and header overrides |
+| `HA-121` | `library/browsercontext-har.spec.ts` | should update and replay har redirect chains |
+| `HA-122` | `library/browsercontext-har.spec.ts` | should only update context har for requests falling back from page routes |
+| `HA-123` | `library/browsercontext-har.spec.ts` | should not attach request bodies for requests bypassing the har route |
 
 ### HE — Headful
 
@@ -5123,6 +5142,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `ST-031` | `page/page-localstorage.spec.ts` | storage methods are scoped to the current origin |
 | `ST-032` | `page/page-cache-storage.spec.ts` | CacheStorage entry should survive page.reload() |
 | `ST-033` | `library/browsercontext-storage-state.spec.ts` | should read IndexedDB values in the encoding of older versions |
+| `ST-034` | `library/browsercontext-storage-state.spec.ts` | should round-trip typed arrays in IndexedDB |
 
 ### TA — Tap
 
@@ -5367,6 +5387,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `UA-005` | `library/browsercontext-user-agent.spec.ts` | custom user agent for download |
 | `UA-006` | `library/browsercontext-user-agent.spec.ts` | should work for navigator.userAgentData and sec-ch-ua headers |
 | `UA-007` | `library/browsercontext-user-agent.spec.ts` | should preserve custom user agent in route.fetch |
+| `UA-008` | `library/browsercontext-user-agent.spec.ts` | should change user agent for existing and new pages |
 
 ### VI — Video
 

@@ -15,6 +15,7 @@
 """Port of tests/page/expect-misc.spec.ts."""
 
 import datetime
+import os
 import re
 from pathlib import Path
 from typing import Any, Callable
@@ -259,6 +260,9 @@ def test_EX_199_to_have_js_property_pass_null(page: Page) -> None:
 def test_EX_200_to_have_js_property_pass_nested(
     page: Page, sync_gather: Callable[..., Any]
 ) -> None:
+    if os.environ.get("PW_CLOCK") == "frozen":
+        pytest.skip("The property is set after 1 second.")
+
     page.set_content("<div></div>")
     page.eval_on_selector(
         "div",

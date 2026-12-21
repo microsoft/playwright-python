@@ -690,6 +690,212 @@ async def test_HA_095_should_update_har_zip_for_page(
     )
 
 
+async def test_HA_118_should_only_update_har_for_requests_reaching_the_page_route(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    har_path = tmp_path / "test.har"
+    context = await context_factory()
+    page = await context.new_page()
+    await page.goto(server.EMPTY_PAGE)
+    await page.route_from_har(
+        har_path, url="**/api/**", update=True, update_content="embed"
+    )
+    server.set_route("/api/recorded", lambda r: (r.write(b"recorded"), r.finish()))
+
+    async def handler(route: Route) -> None:
+        if route.request.url.endswith("/mocked"):
+            return await route.fulfill(body="mocked")
+        return await route.fallback()
+
+    await page.route("**/api/**", handler)
+    assert (
+        await page.evaluate("() => fetch('/api/mocked').then(r => r.text())")
+        == "mocked"
+    )
+    assert (
+        await page.evaluate("() => fetch('/api/recorded').then(r => r.text())")
+        == "recorded"
+    )
+    await context.close()
+    log = json.loads(har_path.read_text(encoding="utf-8"))["log"]
+    assert [entry["request"]["url"] for entry in log["entries"]] == [
+        server.PREFIX + "/api/recorded"
+    ]
+
+
+async def test_HA_119_should_update_and_replay_a_mock_after_the_har_route(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    har_path = tmp_path / "test.har"
+    context1 = await context_factory()
+    page1 = await context1.new_page()
+    await page1.route(
+        "**/api/mocked",
+        lambda route: route.fulfill(body="mocked", content_type="text/plain"),
+    )
+    await page1.route_from_har(
+        har_path, url="**/api/**", update=True, update_content="embed"
+    )
+    await page1.goto(server.EMPTY_PAGE)
+    assert (
+        await page1.evaluate("() => fetch('/api/mocked').then(r => r.text())")
+        == "mocked"
+    )
+    await context1.close()
+    log = json.loads(har_path.read_text(encoding="utf-8"))["log"]
+    assert [entry["response"]["content"]["text"] for entry in log["entries"]] == [
+        "mocked"
+    ]
+
+    context2 = await context_factory()
+    page2 = await context2.new_page()
+    await page2.route_from_har(har_path, url="**/api/**")
+    await page2.goto(server.EMPTY_PAGE)
+    assert (
+        await page2.evaluate("() => fetch('/api/mocked').then(r => r.text())")
+        == "mocked"
+    )
+
+
+async def test_HA_120_should_update_and_replay_har_with_fallback_url_and_header_overrides(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    server.set_route(
+        "/api/echo",
+        lambda r: (r.write(must(r.getHeader("x-value")).encode()), r.finish()),
+    )
+    har_path = tmp_path / "test.har"
+    for update in [True, False]:
+        context = await context_factory()
+        page = await context.new_page()
+        await page.route_from_har(
+            har_path, url="**/api/**", update=update, update_content="embed"
+        )
+        await page.route(
+            "**/original/*",
+            lambda route: route.fallback(
+                url=server.PREFIX + "/api/echo",
+                headers={
+                    **route.request.headers,
+                    "x-value": route.request.url.split("/")[-1],
+                },
+            ),
+        )
+        await page.goto(server.EMPTY_PAGE)
+        assert (
+            await page.evaluate("() => fetch('/original/first').then(r => r.text())")
+            == "first"
+        )
+        assert (
+            await page.evaluate("() => fetch('/original/second').then(r => r.text())")
+            == "second"
+        )
+        await context.close()
+        server.set_route("/api/echo", lambda r: (r.write(b"not from HAR"), r.finish()))
+
+
+async def test_HA_121_should_update_and_replay_har_redirect_chains(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    server.set_redirect("/api/redirect", "/api/target")
+    server.set_route("/api/target", lambda r: (r.write(b"redirected"), r.finish()))
+    har_path = tmp_path / "test.har"
+    context1 = await context_factory()
+    page1 = await context1.new_page()
+    await page1.route_from_har(
+        har_path, url="**/api/**", update=True, update_content="embed"
+    )
+    await page1.goto(server.EMPTY_PAGE)
+    assert (
+        await page1.evaluate("() => fetch('/api/redirect').then(r => r.text())")
+        == "redirected"
+    )
+    await context1.close()
+    log = json.loads(har_path.read_text(encoding="utf-8"))["log"]
+    assert [entry["request"]["url"] for entry in log["entries"]] == [
+        server.PREFIX + "/api/redirect",
+        server.PREFIX + "/api/target",
+    ]
+    server.reset()
+    context2 = await context_factory()
+    page2 = await context2.new_page()
+    await page2.route_from_har(har_path, url="**/api/**")
+    await page2.goto(server.EMPTY_PAGE)
+    assert (
+        await page2.evaluate("() => fetch('/api/redirect').then(r => r.text())")
+        == "redirected"
+    )
+
+
+async def test_HA_122_should_only_update_context_har_for_requests_falling_back_from_page_routes(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    har_path = tmp_path / "test.har"
+    context = await context_factory()
+    await context.route_from_har(
+        har_path, url="**/api/**", update=True, update_content="embed"
+    )
+    page = await context.new_page()
+    await page.route("**/api/mocked", lambda route: route.fulfill(body="mocked"))
+    server.set_route("/api/recorded", lambda r: (r.write(b"recorded"), r.finish()))
+    await page.goto(server.EMPTY_PAGE)
+    assert (
+        await page.evaluate("() => fetch('/api/mocked').then(r => r.text())")
+        == "mocked"
+    )
+    assert (
+        await page.evaluate("() => fetch('/api/recorded').then(r => r.text())")
+        == "recorded"
+    )
+    await context.close()
+    log = json.loads(har_path.read_text(encoding="utf-8"))["log"]
+    assert [entry["request"]["url"] for entry in log["entries"]] == [
+        server.PREFIX + "/api/recorded"
+    ]
+
+
+async def test_HA_123_should_not_attach_request_bodies_for_requests_bypassing_the_har_route(
+    context_factory: Callable[..., Awaitable[BrowserContext]],
+    server: Server,
+    tmp_path: Path,
+) -> None:
+    har_path = tmp_path / "har" / "test.har"
+    context = await context_factory()
+    page = await context.new_page()
+    await page.goto(server.EMPTY_PAGE)
+    await page.route_from_har(
+        har_path, url="**/api/**", update=True, update_content="attach"
+    )
+    await page.route("**/api/mocked", lambda route: route.fulfill(body="mocked"))
+    server.set_route("/api/recorded", lambda r: (r.write(b"recorded"), r.finish()))
+    await page.evaluate(
+        "() => fetch('/api/mocked', { method: 'POST', body: 'unrecorded body' }).then(r => r.text())"
+    )
+    await page.evaluate(
+        "() => fetch('/api/recorded', { method: 'POST', body: 'recorded body' }).then(r => r.text())"
+    )
+    await context.close()
+    log = json.loads(har_path.read_text(encoding="utf-8"))["log"]
+    assert len(log["entries"]) == 1
+    assert sorted(p.name for p in har_path.parent.iterdir()) == sorted(
+        [
+            "test.har",
+            log["entries"][0]["request"]["postData"]["_file"],
+            log["entries"][0]["response"]["content"]["_file"],
+        ]
+    )
+
+
 async def test_HA_096_should_update_har_zip_for_page_with_different_options(
     context_factory: Callable[..., Awaitable[BrowserContext]],
     server: Server,
