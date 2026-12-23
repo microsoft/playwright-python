@@ -24,6 +24,7 @@ from typing import (
     Dict,
     Generator,
     List,
+    Optional,
     Tuple,
     Union,
 )
@@ -46,6 +47,7 @@ from playwright.async_api import (
 )
 from tests.helpers.client_certificate_server import (
     ClientCertificateServer,
+    ConnectionFailureServer,
     HandshakeRejectingServer,
     PeerInfo,
     RenegotiatingServer,
@@ -82,18 +84,26 @@ VALIDATION_SUB_TESTS: List[Tuple[Dict[str, Any], str]] = [
 @pytest.fixture
 def start_cc_server() -> Generator[Callable[..., str], None, None]:
     """Port of the startCCServer fixture."""
-    servers: List[ClientCertificateServer] = []
+    servers: List[Union[ClientCertificateServer, ConnectionFailureServer]] = []
 
     def start(
         http2: bool = False,
         enable_http1_fallback_when_using_http2: bool = False,
         use_fake_localhost: bool = False,
         reject_unauthorized: bool = False,
+        request_cert: bool = True,
+        failure: Optional[str] = None,
     ) -> str:
-        server = ClientCertificateServer(
-            http2=http2,
-            allow_http1=enable_http1_fallback_when_using_http2,
-            reject_unauthorized=reject_unauthorized,
+        # Python: the failure servers keep upstream's raw Node.js socket operations.
+        server = (
+            ConnectionFailureServer(failure, request_cert=request_cert)
+            if failure is not None
+            else ClientCertificateServer(
+                http2=http2,
+                allow_http1=enable_http1_fallback_when_using_http2,
+                reject_unauthorized=reject_unauthorized,
+                request_cert=request_cert,
+            )
         )
         servers.append(server)
         host = "local.playwright" if use_fake_localhost else "127.0.0.1"
@@ -1065,6 +1075,101 @@ async def test_CC_036_browser_support_http2(
         "Hello Alice, your certificate was issued by localhost!"
     )
     await expect(page.get_by_test_id("alpn-protocol")).to_have_text("h2")
+    await page.close()
+
+
+async def test_CC_044_browser_should_propagate_a_connection_reset_during_an_http_2_session(
+    browser: Browser,
+    start_cc_server: Callable[..., str],
+    assetdir: Path,
+    browser_name: str,
+    is_mac: bool,
+) -> None:
+    errors = []
+    for use_client_certificates in [False, True]:
+        server_url = start_cc_server(
+            http2=True,
+            # The server asks for a client certificate only when the browser has one.
+            request_cert=use_client_certificates,
+            use_fake_localhost=use_client_certificates
+            and browser_name == "webkit"
+            and is_mac,
+            failure="reset",
+        )
+        page = await browser.new_page(
+            ignore_https_errors=True,
+            client_certificates=(
+                [client_certificate(assetdir, origin(server_url))]
+                if use_client_certificates
+                else None
+            ),
+        )
+        await page.goto(server_url)
+        async with page.expect_event("requestfailed") as request_info:
+            await page.evaluate(
+                "() => fetch('/reset', { method: 'POST' }).catch(() => {})"
+            )
+        request = await request_info.value
+        errors.append(request.failure)
+        await page.close()
+    assert errors[1] == errors[0]
+
+
+async def test_CC_045_browser_should_propagate_a_connection_reset_before_the_http_2_server_responds(
+    browser: Browser, assetdir: Path, browser_name: str, is_mac: bool
+) -> None:
+    errors = []
+    for use_client_certificates in [False, True]:
+        # Python: Node.js preserves the upstream ALPN and resetAndDestroy behavior.
+        server = ConnectionFailureServer(
+            "before-response", request_cert=use_client_certificates
+        )
+        host = (
+            "local.playwright"
+            if use_client_certificates and browser_name == "webkit" and is_mac
+            else "127.0.0.1"
+        )
+        server_url = f"https://{host}:{server.port}/"
+        page = await browser.new_page(
+            ignore_https_errors=True,
+            client_certificates=(
+                [client_certificate(assetdir, origin(server_url))]
+                if use_client_certificates
+                else None
+            ),
+        )
+        async with page.expect_event("requestfailed") as request_info:
+            try:
+                await page.goto(server_url)
+            except Error:
+                pass
+        request = await request_info.value
+        errors.append(request.failure)
+        await page.close()
+        server.close()
+    assert errors[1] == errors[0]
+
+
+async def test_CC_046_browser_should_fail_the_response_after_a_tls_failure_in_an_established_connection(
+    browser: Browser,
+    start_cc_server: Callable[..., str],
+    assetdir: Path,
+    browser_name: str,
+    is_mac: bool,
+) -> None:
+    server_url = start_cc_server(
+        use_fake_localhost=browser_name == "webkit" and is_mac,
+        failure="corrupt",
+    )
+    page = await browser.new_page(
+        ignore_https_errors=True,
+        client_certificates=[client_certificate(assetdir, origin(server_url))],
+    )
+    await page.goto(server_url)
+    result = await page.evaluate(
+        "() => fetch('/corrupt').then(response => response.text()).then(() => 'received', () => 'failed')"
+    )
+    assert result == "failed"
     await page.close()
 
 

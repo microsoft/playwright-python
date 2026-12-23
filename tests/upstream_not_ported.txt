@@ -161,6 +161,8 @@ EV-141      Sends an Int32Array from the client; Python has no Int32Array input.
 EV-142      Checks the byteOffset and backing buffer of a client-side typed array; Python returns a list, without either property.
 EV-143      Round-trips a Uint32Array from the client; Python has no Uint32Array input.
 EV-148      Checks base64 encoding of a Uint16Array sent from the client; Python has no Uint16Array input.
+# page/page-evaluate-handle
+EV-149      Uses __testHookAfterEvaluateHandle, a JavaScript function called by the in-process server; Python cannot send this test hook to the driver.
 # page/page-expose-function
 EF-030      Returns a Float32Array from an exposed client callback and checks its constructor in the page; Python callbacks receive and return lists, not Float32Array.
 # page/frame-evaluate
