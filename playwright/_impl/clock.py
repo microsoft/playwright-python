@@ -127,8 +127,8 @@ class _TicksParams(TypedDict):
 def parse_time(time: Union[float, str, datetime.datetime]) -> _TimeParams:
     if isinstance(time, (int, float)):
         # Python: a number is Unix time in seconds; the protocol takes
-        # milliseconds.
-        return {"timeNumber": int(time * 1_000)}
+        # milliseconds. Remove the float error of the product before the truncation.
+        return {"timeNumber": int(round(time * 1_000, 3))}
     if isinstance(time, str):
         return {"timeString": time}
     # Python: a datetime is always valid. Use integer arithmetic to avoid losing

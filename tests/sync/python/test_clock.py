@@ -26,3 +26,5 @@ def test_set_fixed_time_preserves_exact_datetime_milliseconds(page: Page) -> Non
     assert page.evaluate("new Date().toISOString()") == "2039-01-01T00:00:00.002Z"
     page.clock.set_fixed_time(time)
     assert page.evaluate("new Date().toISOString()") == "2039-01-01T00:00:00.002Z"
+    page.clock.set_fixed_time(time.timestamp())
+    assert page.evaluate("new Date().toISOString()") == "2039-01-01T00:00:00.002Z"
