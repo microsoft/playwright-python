@@ -32,6 +32,7 @@ Each connection runs on a thread of its own.
 
 import gzip
 import select
+import signal
 import socket
 import struct
 import threading
@@ -43,9 +44,30 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 from cryptography import x509
 from OpenSSL import SSL, crypto
 
+from playwright._impl._driver import compute_driver_executable
+from tests.helpers.remote_server import ChildProcess
+
 CERT_DIR = Path(__file__).resolve().parent.parent / "assets" / "client-certificates"
 SERVER_CERT = CERT_DIR / "server" / "server_cert.pem"
 SERVER_KEY = CERT_DIR / "server" / "server_key.pem"
+
+
+class ConnectionFailureServer:
+    """Python: use Node.js for the raw socket failures of CC-044 through CC-046."""
+
+    def __init__(self, kind: str, request_cert: bool = True) -> None:
+        node, _ = compute_driver_executable()
+        script = Path(__file__).with_name("client_certificate_failure_server.js")
+        self._process = ChildProcess(
+            [node, str(script), kind, str(request_cert).lower()]
+        )
+        self._process.wait_for_output("Listening on ")
+        self.port = int(
+            self._process.output.split("Listening on ", 1)[1].splitlines()[0]
+        )
+
+    def close(self) -> None:
+        self._process.kill(signal.SIGINT)
 
 
 @dataclass

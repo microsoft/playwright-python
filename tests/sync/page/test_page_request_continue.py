@@ -795,10 +795,13 @@ def test_RO_088_propagate_headers_cross_origin(page: Page, server: Server) -> No
     assert server_request.getHeader("custom") == "foo"
 
 
-def test_RO_089_propagate_headers_cross_origin_redirect(
-    page: Page, server: Server
+@pytest.mark.parametrize("intercept", [False, True])
+def test_RO_089_propagate_headers_cross_origin(
+    page: Page, server: Server, intercept: bool
 ) -> None:
     page.goto(server.PREFIX + "/empty.html")
+    if intercept:
+        page.route("**/*", lambda route: route.continue_())
     server_requests: List[TestServerRequest] = []
     cors_route(server, "authorization,cookie,custom", True, server_requests)
     redirect_301_route(server, "/redirect", f"{server.CROSS_PROCESS_PREFIX}/something")

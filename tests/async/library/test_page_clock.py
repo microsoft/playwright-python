@@ -23,7 +23,7 @@ import asyncio
 import datetime
 import os
 import time
-from typing import Any, Dict, List
+from typing import Any, Callable, Dict, List
 
 import pytest
 
@@ -34,6 +34,18 @@ from tests.server import Server, TestServerRequest
 pytestmark = pytest.mark.skipif(bool(os.environ.get("PW_CLOCK")), reason="PW_CLOCK")
 
 Calls = List[Dict[str, List[Any]]]
+
+
+async def expect_poll(actual: Callable[[], Any], expected: Any) -> None:
+    """Port of expect.poll(actual).toEqual(expected)."""
+    deadline = time.monotonic() + 5
+    for interval in [0.1, 0.25, 0.5]:
+        if actual() == expected:
+            return
+        await asyncio.sleep(interval)
+    while actual() != expected and time.monotonic() < deadline:
+        await asyncio.sleep(1)
+    assert actual() == expected
 
 
 @pytest.fixture
@@ -158,6 +170,31 @@ async def test_CK_007_run_for_triggers_event_when_some_throw(
     with pytest.raises(Error):
         await page.clock.run_for(120)
     assert len(calls) == 1
+
+
+@pytest.mark.usefixtures("install_and_pause")
+async def test_CK_224_run_for_reports_all_callback_errors_to_the_page(
+    page: Page,
+) -> None:
+    page_errors: List[str] = []
+    page.on("pageerror", lambda error: page_errors.append(error.message))
+    window_errors = await page.evaluate_handle(
+        """() => {
+      const errors = [];
+      window.addEventListener('error', event => errors.push(event.message));
+      return errors;
+    }"""
+    )
+    await page.evaluate(
+        """async () => {
+      setTimeout(() => { throw new Error('first'); }, 100);
+      setTimeout(() => { throw new Error('second'); }, 110);
+    }"""
+    )
+    with pytest.raises(Error, match="first"):
+        await page.clock.run_for(120)
+    await expect_poll(lambda: page_errors, ["first", "second"])
+    assert len(await window_errors.json_value()) == 2
 
 
 @pytest.mark.usefixtures("install_and_pause")
@@ -535,6 +572,28 @@ async def test_CK_034_set_fixed_time_allows_installing_fake_timers_after_setting
     )
     await page.clock.run_for(0)
     assert calls == [{"params": [200]}]
+
+
+async def test_CK_223_while_running_should_report_callback_errors_while_running(
+    page: Page,
+) -> None:
+    await page.clock.install()
+    page_errors: List[str] = []
+    page.on("pageerror", lambda error: page_errors.append(error.message))
+    window_errors = await page.evaluate_handle(
+        """() => {
+      const errors = [];
+      window.addEventListener('error', event => errors.push(event.message));
+      requestAnimationFrame(() => { throw new Error('animation frame'); });
+      setTimeout(() => { throw new Error('timeout'); }, 100);
+      setTimeout('throw new Error("string timeout")', 200);
+      return errors;
+    }"""
+    )
+    await expect_poll(
+        lambda: page_errors, ["animation frame", "timeout", "string timeout"]
+    )
+    assert len(await window_errors.json_value()) == 3
 
 
 async def test_CK_035_while_running_should_progress_time(page: Page) -> None:
