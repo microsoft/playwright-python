@@ -131,9 +131,14 @@ def parse_time(time: Union[float, str, datetime.datetime]) -> _TimeParams:
         return {"timeNumber": int(time * 1_000)}
     if isinstance(time, str):
         return {"timeString": time}
-    # Python: a datetime is always a valid date, so there is no "Invalid date"
-    # check.
-    return {"timeNumber": int(time.timestamp() * 1_000)}
+    # Python: a datetime is always valid. Use integer arithmetic to avoid losing
+    # milliseconds to float rounding, and truncate sub-milliseconds towards zero.
+    if time.utcoffset() is None:
+        time = time.astimezone()
+    delta = time - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    microseconds = delta // datetime.timedelta(microseconds=1)
+    milliseconds = abs(microseconds) // 1_000
+    return {"timeNumber": -milliseconds if microseconds < 0 else milliseconds}
 
 
 def parse_ticks(ticks: Union[int, str]) -> _TicksParams:
