@@ -21,6 +21,7 @@ parameters.
 
 from typing import TYPE_CHECKING, Awaitable, Callable, Literal, Optional, TypeVar
 
+from playwright._impl._back_links import back_links
 from playwright._impl.channel_owner import ApiCallOptions, ApiZone, api_call
 from playwright._impl.timeout_settings import NO_TIMEOUT
 
@@ -33,6 +34,8 @@ R = TypeVar("R")
 MouseButton = Literal["left", "middle", "right"]
 
 
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
 class Keyboard:
     def __init__(self, page: "Page") -> None:
         self._page = page
@@ -61,6 +64,8 @@ class Keyboard:
         )
 
 
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
 class Mouse:
     def __init__(self, page: "Page") -> None:
         self._page = page
@@ -128,6 +133,8 @@ class Mouse:
         )
 
 
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
 class Touchscreen:
     def __init__(self, page: "Page") -> None:
         self._page = page

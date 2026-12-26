@@ -24,6 +24,8 @@ JS cannot cancel a promise; Python can cancel a task. The rules here:
 import asyncio
 from typing import Any, Awaitable, Callable, List, Sequence, Set, TypeVar
 
+from playwright._impl.utils.stack_trace import copy_error
+
 T = TypeVar("T")
 
 # The tasks of fire_and_forget(): the event loop keeps only weak references.
@@ -128,4 +130,14 @@ async def race(awaitables: Sequence[Awaitable[Any]]) -> Any:
             if task is not winner:
                 task.cancel()
     assert winner is not None
-    return winner.result()
+    try:
+        exception = None if winner.cancelled() else winner.exception()
+        if exception is not None:
+            # The future keeps its error; see copy_error().
+            raise copy_error(exception)
+        return winner.result()
+    finally:
+        # The traceback of an error has this frame, so the frame does not keep the
+        # futures, which keep their errors.
+        del awaitables, futures, owned, winner
+        awaitable = future = task = exception = None  # type: ignore  # noqa: F841

@@ -76,12 +76,18 @@ def run_in_greenlet(
     result of the callback when it returns, or with its error.
     """
     future: "asyncio.Future[Any]" = asyncio.get_running_loop().create_future()
+    # The future is in this list until body() settles it. The future keeps an
+    # error of the callback, and the traceback of the error has the frame of
+    # body(): with the future in that frame, that is a reference cycle.
+    pending = [future]
 
     def body() -> None:
         try:
-            future.set_result(func())
+            result = func()
         except Exception as e:
-            future.set_exception(e)
+            pending.pop().set_exception(e)
+        else:
+            pending.pop().set_result(result)
 
     greenlet_class(body).switch()
     return future

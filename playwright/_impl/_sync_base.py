@@ -31,6 +31,7 @@ from typing import (
 from playwright._impl._errors import Error
 from playwright._impl._greenlets import connection_closed_error, wait_for_future
 from playwright._impl._impl_to_api_mapping import ImplToApiMapping, ImplWrapper
+from playwright._impl.utils.stack_trace import copy_error
 
 mapping = ImplToApiMapping()
 
@@ -51,7 +52,9 @@ class EventInfo(Generic[T]):
         )
         exception = self._future.exception()
         if exception:
-            raise exception
+            # The future keeps its error, and the user code keeps this object in
+            # the variable of its `with`; see copy_error().
+            raise copy_error(exception)
         return cast(T, mapping.from_maybe_impl(self._future.result()))
 
     def _cancel(self) -> None:

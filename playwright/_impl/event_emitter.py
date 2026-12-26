@@ -26,7 +26,7 @@ import asyncio
 import inspect
 import sys
 from typing import Any, Callable, Dict, List, Optional, Set, Union
-from weakref import WeakSet
+from weakref import WeakSet, ref
 
 from playwright._impl._errors import listener_error_types
 from playwright._impl.utils.debug import is_under_test
@@ -114,12 +114,19 @@ class EventEmitter:
                 except listener_error_types() as error:
                     # Python: report an unhandled rejection outside the task callback.
                     self._report_unhandled_error(error)
+                finally:
+                    # Python: the traceback of the error has this frame.
+                    del e, f
 
         future.add_done_callback(on_done)
 
     def _handle_listener_error(self, type: EventType, error: BaseException) -> None:
         if type == "error" or not self.listener_count("error"):
-            raise error
+            try:
+                raise error
+            finally:
+                # Python: the traceback of the error has this frame.
+                del error
         self.emit("error", error)
 
     def _report_unhandled_error(self, error: BaseException) -> None:
@@ -185,14 +192,14 @@ class EventEmitter:
 
     def once(self, type: EventType, listener: Listener) -> "EventEmitter":
         check_listener(listener)
-        self.on(type, OnceWrapper(self, type, listener).wrapper_function)
+        self.on(type, OnceWrapper(self, type, listener))
         return self
 
     def prepend_once_listener(
         self, type: EventType, listener: Listener
     ) -> "EventEmitter":
         check_listener(listener)
-        self.prepend_listener(type, OnceWrapper(self, type, listener).wrapper_function)
+        self.prepend_listener(type, OnceWrapper(self, type, listener))
         return self
 
     def remove_listener(self, type: EventType, listener: Listener) -> "EventEmitter":
@@ -358,26 +365,31 @@ def check_listener(listener: Any) -> None:
 
 
 class OnceWrapper:
+    """The `state` of _onceWrap(), and onceWrapper().
+
+    Python: the state is callable, and it is the listener that the emitter has; the
+    JS state refers to a bound function (wrapFn) that refers to the state. The state
+    refers to the emitter with a weak reference, because the emitter has the state.
+    Both would be reference cycles.
+    """
+
     def __init__(
         self, event_emitter: EventEmitter, event_type: EventType, listener: Listener
     ) -> None:
         self._fired = False
-        self._event_emitter = event_emitter
+        self._event_emitter = ref(event_emitter)
         self._event_type = event_type
-        self._listener = listener
+        # wrapped_listener() reads it: `wrapped.listener = listener`.
+        self.listener = listener
 
-        def wrapper_function(*args: Any) -> Any:
-            return self._handle(*args)
-
-        setattr(wrapper_function, "listener", listener)
-        self.wrapper_function: Listener = wrapper_function
-
-    def _handle(self, *args: Any) -> Any:
+    def __call__(self, *args: Any) -> Any:
         if self._fired:
             return None
         self._fired = True
-        self._event_emitter.remove_listener(self._event_type, self.wrapper_function)
-        return self._listener(*args)
+        event_emitter = self._event_emitter()
+        if event_emitter is not None:
+            event_emitter.remove_listener(self._event_type, self)
+        return self.listener(*args)
 
 
 def unwrap_listener(listener: Listener) -> Listener:

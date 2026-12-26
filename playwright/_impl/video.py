@@ -23,6 +23,7 @@ import pathlib
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Union
 
+from playwright._impl._back_links import back_links
 from playwright._impl.errors import Error
 from playwright._impl.event_emitter import EventEmitter
 
@@ -32,6 +33,8 @@ if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.page import Page
 
 
+# Python: the page has this object; see back_links() in _back_links.py.
+@back_links("_page")
 class Video(EventEmitter):
     def __init__(
         self, connection: "Connection", artifact: Optional["Artifact"], page: "Page"

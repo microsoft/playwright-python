@@ -177,7 +177,11 @@ class Tracing(ChannelOwner):
             error = e
         await self._channel.tracingStop(timeout=NO_TIMEOUT)
         if error:
-            raise error
+            try:
+                raise error
+            finally:
+                # Python: the traceback of the error has this frame.
+                del error
 
     @api_call()
     async def start_har(

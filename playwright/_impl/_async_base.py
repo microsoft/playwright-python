@@ -18,6 +18,7 @@ from types import TracebackType
 from typing import Any, Callable, Generic, Optional, Type, TypeVar, Union
 
 from playwright._impl._impl_to_api_mapping import ImplToApiMapping, ImplWrapper
+from playwright._impl.utils.stack_trace import copy_error
 
 mapping = ImplToApiMapping()
 
@@ -32,7 +33,20 @@ class AsyncEventInfo(Generic[T]):
 
     @property
     async def value(self) -> T:
-        return mapping.from_maybe_impl(await self._future)
+        future = self._future
+        try:
+            # Not `await future`, which raises the error of the future into this
+            # frame. The future keeps its error, and the user code keeps this
+            # object in the variable of its `async with`; see copy_error().
+            await asyncio.wait([future])
+        except asyncio.CancelledError:
+            # As `await future` does.
+            future.cancel()
+            raise
+        exception = None if future.cancelled() else future.exception()
+        if exception is not None:
+            raise copy_error(exception)
+        return mapping.from_maybe_impl(future.result())
 
     def _cancel(self) -> None:
         self._future.cancel()
