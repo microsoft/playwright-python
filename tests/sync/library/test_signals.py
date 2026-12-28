@@ -32,7 +32,10 @@ from typing import Any, Callable, Dict, Generator, List
 
 import pytest
 
+from playwright._impl._driver import compute_driver_executable
+from playwright.sync_api import BrowserType
 from tests.helpers.client_process import ClientProcess
+from tests.helpers.remote_server import ChildProcess
 from tests.server import Server
 
 # All the tests of the file are slow upstream (test.slow() at the top of the file).
@@ -43,6 +46,21 @@ FLAVOR = "sync"
 skip_on_windows = pytest.mark.skipif(
     sys.platform == "win32", reason="signals do not work on Windows"
 )
+
+
+@pytest.fixture
+def child_process() -> Generator[Callable[..., ChildProcess], None, None]:
+    """Port of the childProcess fixture in tests/config/commonFixtures.ts."""
+    processes: List[ChildProcess] = []
+
+    def start(command: List[str]) -> ChildProcess:
+        process = ChildProcess(command)
+        processes.append(process)
+        return process
+
+    yield start
+    for process in processes:
+        process.kill()
 
 
 @pytest.fixture
@@ -186,3 +204,52 @@ def test_SI_010_signals_should_not_prevent_default_sigterm_handling_after_browse
     client.kill(signal.SIGTERM)
     # Upstream: exit code null and signal SIGTERM.
     assert client.child_exit_code() == -signal.SIGTERM
+
+
+@skip_on_windows
+def test_SI_011_signals_should_handle_sigint_as_the_run_server_browser_exits(
+    child_process: Callable[..., ChildProcess],
+    browser_type: BrowserType,
+    tmp_path: Path,
+) -> None:
+    preload = tmp_path / "sigint-on-browser-exit.cjs"
+    preload.write_text(
+        """
+      const off = process.off;
+      process.off = function(event, listener) {
+        if (event === 'exit' && process.listenerCount('SIGINT')) {
+          // Queue SIGINT before the browser's process handlers are removed.
+          process.kill(process.pid, 'SIGINT');
+          console.log('%%SIGINT%%');
+        }
+        return off.call(this, event, listener);
+      };
+    """
+    )
+    node, cli = compute_driver_executable()
+    remote_server = child_process([node, "--require", str(preload), cli, "run-server"])
+    remote_server.wait_for_output("Listening on ")
+    match = re.search(r"Listening on (\S+)", remote_server.output)
+    assert match
+    browser = browser_type.connect(match[1])
+    browser.new_page()
+    browser.close()
+    remote_server.wait_for_output("%%SIGINT%%")
+    # Python: a non-negative subprocess return code means there was no exit signal.
+    assert remote_server.exit_code() == 130
+
+
+@skip_on_windows
+def test_SI_012_signals_should_exit_run_server_with_a_running_browser_on_sigterm(
+    child_process: Callable[..., ChildProcess], browser_type: BrowserType
+) -> None:
+    node, cli = compute_driver_executable()
+    remote_server = child_process([node, cli, "run-server"])
+    remote_server.wait_for_output("Listening on ")
+    match = re.search(r"Listening on (\S+)", remote_server.output)
+    assert match
+    browser = browser_type.connect(match[1])
+    browser.new_page()
+    os.kill(remote_server.pid, signal.SIGTERM)
+    # Python: a non-negative subprocess return code means there was no exit signal.
+    assert remote_server.exit_code() == 143

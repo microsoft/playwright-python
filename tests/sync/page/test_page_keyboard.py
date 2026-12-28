@@ -1058,3 +1058,23 @@ def test_KB_053_should_close_dialog_on_escape_key_press_in_contenteditable(
     widget.press("Escape")
     expect(dialog).to_have_js_property("open", False)
     expect(widget).not_to_be_visible()
+
+
+def test_KB_054_should_reject_an_unknown_shortcut_key_without_sending_events(
+    page: Page,
+) -> None:
+    page.set_content("<input>")
+    page.locator("input").focus()
+    events = page.evaluate_handle(
+        """() => {
+      const events = [];
+      for (const type of ['keydown', 'keypress', 'keyup'])
+        document.addEventListener(type, () => events.push(type));
+      return events;
+    }"""
+    )
+    with pytest.raises(Error, match='Unknown key: "NotARealKey"'):
+        page.keyboard.press("Shift+NotARealKey")
+    assert events.json_value() == []
+    page.keyboard.press("KeyA")
+    expect(page.locator("input")).to_have_value("a")

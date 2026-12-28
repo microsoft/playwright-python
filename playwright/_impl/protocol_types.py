@@ -1717,6 +1717,10 @@ class PageScreencastFrameEvent(TypedDict):
     viewportHeight: int
 
 
+class PageWebmcpToolsUpdatedEvent(TypedDict):
+    frame: FrameChannel
+
+
 class PageWebSocketRouteEvent(TypedDict):
     webSocketRoute: WebSocketRouteChannel
 

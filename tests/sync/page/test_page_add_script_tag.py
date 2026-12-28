@@ -14,14 +14,18 @@
 
 """Port of tests/page/page-add-script-tag.spec.ts."""
 
+import asyncio
 import os
+import re
 from pathlib import Path
-from typing import Optional
+from typing import Callable, Optional
 
 import pytest
+from twisted.internet import reactor
 
+from playwright._impl._greenlets import wait_for_future
 from playwright.sync_api import Error, Page
-from tests.server import Server
+from tests.server import Server, TestServerRequest
 
 
 def test_AT_001_should_throw_an_error_if_no_options_are_provided(
@@ -123,6 +127,7 @@ def test_AT_010_should_throw_when_added_with_content_to_the_csp_page(
     except Error as e:
         error = e
     assert error
+    assert re.search(r"Content[- ]Security[- ]Policy", error.message)
 
 
 def test_AT_011_should_throw_when_added_with_url_to_the_csp_page(
@@ -135,6 +140,7 @@ def test_AT_011_should_throw_when_added_with_url_to_the_csp_page(
     except Error as e:
         error = e
     assert error
+    assert re.search(r"Content[- ]Security[- ]Policy", error.message)
 
 
 def test_AT_012_should_throw_a_nice_error_when_the_request_fails(
@@ -145,3 +151,50 @@ def test_AT_012_should_throw_a_nice_error_when_the_request_fails(
     with pytest.raises(Error) as exc_info:
         page.add_script_tag(url=url)
     assert url in exc_info.value.message
+
+
+def test_AT_021_should_ignore_unrelated_csp_errors_when_added_with_url(
+    page: Page, server: Server, sync_gather: Callable
+) -> None:
+    server.set_csp("/empty.html", "connect-src 'none'")
+    page.goto(server.EMPTY_PAGE)
+    loop = page._loop
+    response: asyncio.Future[TestServerRequest] = loop.create_future()
+    # Python: the server handler runs on the reactor thread.
+    server.set_route(
+        "/slow", lambda request: loop.call_soon_threadsafe(response.set_result, request)
+    )
+
+    def handle() -> None:
+        wait_for_future(loop, page._dispatcher_fiber, response)
+        request = response.result()
+        page.evaluate("() => fetch('/blocked').catch(() => {})")
+
+        def finish() -> None:
+            request.setHeader("Content-Type", "text/javascript")
+            request.write(b"window['__injected'] = 35;")
+            request.finish()
+
+        reactor.callFromThread(finish)
+
+    sync_gather(lambda: page.add_script_tag(url="/slow"), handle)
+    assert page.evaluate("() => window['__injected']") == 35
+
+
+def test_AT_022_should_ignore_csp_errors_caused_by_the_added_content(
+    page: Page, server: Server
+) -> None:
+    server.set_csp("/empty.html", "connect-src 'none'")
+    page.goto(server.EMPTY_PAGE)
+    page.add_script_tag(
+        content="fetch('/blocked').catch(() => {}); window['__injected'] = 35;"
+    )
+    assert page.evaluate("() => window['__injected']") == 35
+
+
+def test_AT_023_should_not_throw_when_the_added_content_navigates_the_page(
+    page: Page, server: Server
+) -> None:
+    page.goto(server.EMPTY_PAGE)
+    page.add_script_tag(content="location.href = '/title.html'")
+    page.wait_for_url("**/title.html")

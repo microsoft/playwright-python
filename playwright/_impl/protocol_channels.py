@@ -4705,6 +4705,7 @@ class PageChannel(Channel):
             "response",
             "requestFinished",
             "requestFailed",
+            "webmcpToolsUpdated",
         ],
         enabled: bool,
         timeout: float = 0,
@@ -4919,6 +4920,20 @@ class PageChannel(Channel):
         self, handler: Callable[[channels.PageScreencastFrameEvent], Any]
     ) -> None:
         self._remove_event_listener("screencastFrame", handler)
+
+    def onWebmcpToolsUpdated(
+        self, handler: Callable[[channels.PageWebmcpToolsUpdatedEvent], Any]
+    ) -> None:
+        self._add_event_listener(
+            "webmcpToolsUpdated",
+            handler,
+            lambda event: handler({"frame": event["frame"]}),
+        )
+
+    def offWebmcpToolsUpdated(
+        self, handler: Callable[[channels.PageWebmcpToolsUpdatedEvent], Any]
+    ) -> None:
+        self._remove_event_listener("webmcpToolsUpdated", handler)
 
     def onWebSocketRoute(
         self, handler: Callable[[channels.PageWebSocketRouteEvent], Any]

@@ -1137,6 +1137,54 @@ async def test_CD_054_should_not_wait_for_a_busy_page_longer_than_max_page_attac
         await browser_server.close()
 
 
+async def test_CD_059_should_not_attribute_a_child_frame_request_to_the_main_frame_when_connecting_to_a_busy_page(
+    browser_type: BrowserType, server: Server, launch_arguments: Dict, port: int
+) -> None:
+    def handle(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+        request.write(b"<button>child</button>")
+        request.finish()
+
+    server.set_route("/child.html", handle)
+    browser_server = await launch(browser_type, launch_arguments, port)
+    try:
+        host_page = await browser_server.new_page()
+        await host_page.goto(server.EMPTY_PAGE)
+        await host_page.set_content("<button>main</button>")
+        # The page is busy while we connect, so the frame tree arrives late. The request
+        # for the iframe is reported by the browser process, before the frame tree.
+        await host_page.evaluate(
+            """() => {
+      const busy = ms => {
+        const start = performance.now();
+        while (performance.now() - start < ms) {}
+      };
+      setTimeout(() => {
+        busy(1500);
+        const iframe = document.createElement('iframe');
+        iframe.name = 'child';
+        iframe.src = '/child.html';
+        document.body.appendChild(iframe);
+        busy(500);
+      }, 0);
+    }"""
+        )
+        cdp_browser = await browser_type.connect_over_cdp(f"http://127.0.0.1:{port}/")
+        page = next(
+            page
+            for context in cdp_browser.contexts
+            for page in context.pages
+            if page.url == server.EMPTY_PAGE
+        )
+        await page.get_by_role("button", name="main").click(timeout=5000)
+        await page.frame_locator("iframe").get_by_role("button", name="child").click(
+            timeout=5000
+        )
+        await cdp_browser.close()
+    finally:
+        await browser_server.close()
+
+
 async def test_CD_057_should_connect_to_an_existing_page_that_activated_a_prerender(
     browser_type: BrowserType,
     create_user_data_dir: Callable[[], Path],

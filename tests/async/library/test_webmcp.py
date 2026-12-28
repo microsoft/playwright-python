@@ -16,10 +16,12 @@
 
 import asyncio
 import re
-from typing import AsyncGenerator, Dict
+import time
+from typing import Any, AsyncGenerator, Callable, Dict, List
 
 import pytest
 
+from playwright._impl import protocol_types as channels
 from playwright.async_api import Browser, BrowserType, Error, Page
 from tests.server import Server, TestServerRequest
 
@@ -435,3 +437,313 @@ async def test_WM_014_should_list_and_call_tools_in_cross_origin_and_nested_fram
     assert await nested.webmcp.call_tool("echo-nested") == {
         "content": [{"type": "text", "text": "nested"}]
     }
+
+
+async def expect_poll(actual: Callable[[], Any], expected: Any) -> None:
+    """Port of expect.poll(actual).toEqual(expected)."""
+    deadline = time.monotonic() + 5
+    for interval in [0.1, 0.25, 0.5]:
+        if actual() == expected:
+            return
+        await asyncio.sleep(interval)
+    while actual() != expected and time.monotonic() < deadline:
+        await asyncio.sleep(1)
+    assert actual() == expected
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_016_web_mcp_events_should_emit_toolsupdated_during_page_load(
+    page: Page, server: Server
+) -> None:
+    serve(server, "/", register_script(ADD))
+    events: List[List[Any]] = []
+    page.webmcp.on("toolsupdated", lambda *args: events.append(list(args)))
+    await page.goto(server.PREFIX + "/")
+    await expect_poll(lambda: events, [[]])
+    assert await page.webmcp.tools() == [
+        {
+            "name": "add",
+            "description": "Adds two numbers",
+            "inputSchema": ADD_SCHEMA,
+            "annotations": {"readOnly": True},
+        }
+    ]
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_017_web_mcp_events_should_emit_toolsupdated_without_listing_tools_first(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    updates: List[None] = []
+    page.webmcp.on("toolsupdated", lambda: updates.append(None))
+    await page.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'late', description: 'Registered later', async execute() {} });
+    }"""
+    )
+    await expect_poll(lambda: len(updates), 1)
+    assert await page.webmcp.tools() == [
+        {"name": "late", "description": "Registered later"}
+    ]
+    await page.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'later', description: 'Registered after listing', async execute() {} });
+    }"""
+    )
+    await expect_poll(lambda: len(updates), 2)
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_018_web_mcp_events_should_emit_toolsupdated_when_a_tool_is_removed(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    await page.evaluate(
+        """async schema => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      const controller = window.controller = new AbortController();
+      await modelContext.registerTool({
+        name: 'add',
+        description: 'Adds two numbers',
+        inputSchema: schema,
+        annotations: { readOnlyHint: true },
+        async execute() {},
+      }, { signal: controller.signal });
+    }""",
+        ADD_SCHEMA,
+    )
+    updates: List[None] = []
+    page.webmcp.on("toolsupdated", lambda: updates.append(None))
+    await page.evaluate("() => window.controller.abort()")
+    await expect_poll(lambda: len(updates), 1)
+    assert await page.webmcp.tools() == []
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_019_web_mcp_events_should_track_tools_registered_again_under_the_same_name(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    updates: List[None] = []
+    page.webmcp.on("toolsupdated", lambda: updates.append(None))
+    await page.evaluate(
+        """async () => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      for (const description of ['First registration', 'Second registration']) {
+        const controller = new AbortController();
+        await modelContext.registerTool({ name: 'echo', description, async execute() {} }, { signal: controller.signal });
+        controller.abort();
+      }
+    }"""
+    )
+    await expect_poll(lambda: len(updates), 4)
+    assert await page.webmcp.tools() == []
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_020_web_mcp_events_should_reset_tools_on_navigation_without_emitting_toolsupdated(
+    page: Page, server: Server
+) -> None:
+    serve(server, "/", register_script(ADD))
+    await page.goto(server.PREFIX + "/")
+    updates: List[None] = []
+    page.webmcp.on("toolsupdated", lambda: updates.append(None))
+    await page.goto(server.EMPTY_PAGE)
+    assert await page.webmcp.tools() == []
+    assert len(updates) == 0
+
+
+async def scope_events(page: Page, server: Server, cross_origin: bool) -> None:
+    # Python: the two iterations of the upstream crossOrigin loop.
+    main_updates: List[None] = []
+    child_updates: List[None] = []
+    origin = server.CROSS_PROCESS_PREFIX if cross_origin else server.PREFIX
+    serve(server, "/", f'<iframe allow="tools" src="{origin}/frame.html"></iframe>')
+    serve(server, "/frame.html", "")
+    await page.goto(server.PREFIX + "/")
+    child_frame = page.frames[1]
+    page.webmcp.on("toolsupdated", lambda: main_updates.append(None))
+    child_frame.webmcp.on("toolsupdated", lambda: child_updates.append(None))
+    await page.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'add', description: 'Adds two numbers', async execute() {} });
+    }"""
+    )
+    await child_frame.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'add', description: 'Adds in the child frame', async execute() {} });
+    }"""
+    )
+    await expect_poll(lambda: len(main_updates), 1)
+    await expect_poll(lambda: len(child_updates), 1)
+    assert [tool["description"] for tool in await page.webmcp.tools()] == [
+        "Adds two numbers"
+    ]
+    assert [tool["description"] for tool in await page.frames[1].webmcp.tools()] == [
+        "Adds in the child frame"
+    ]
+    await page.locator("iframe").evaluate("iframe => iframe.remove()")
+    assert len(child_updates) == 1
+    assert len(main_updates) == 1
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_021_web_mcp_events_should_scope_events_to_same_origin_frames(
+    page: Page, server: Server
+) -> None:
+    await scope_events(page, server, False)
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_022_web_mcp_events_should_scope_events_to_cross_origin_frames(
+    page: Page, server: Server
+) -> None:
+    await scope_events(page, server, True)
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_023_web_mcp_events_should_emit_toolsupdated_for_declarative_tools(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    updates: List[None] = []
+    page.webmcp.on("toolsupdated", lambda: updates.append(None))
+    await page.set_content(
+        """
+      <form toolname="subscribe" tooldescription="Subscribes to the newsletter">
+        <input name="email" type="email">
+        <button>Subscribe</button>
+      </form>
+    """
+    )
+    await expect_poll(lambda: len(updates), 1)
+    tools = await page.webmcp.tools()
+    assert len(tools) == 1
+    assert tools[0]["name"] == "subscribe"
+    assert tools[0]["description"] == "Subscribes to the newsletter"
+    schema = tools[0]["inputSchema"]
+    assert schema is not None
+    assert schema["type"] == "object"
+    assert schema["properties"] == {"email": {"type": "string"}}
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_024_web_mcp_events_should_emit_toolsupdated_when_declarative_tools_are_removed(
+    page: Page, server: Server
+) -> None:
+    serve(
+        server,
+        "/",
+        '<form toolname="subscribe" tooldescription="Subscribes to the newsletter"><button>Subscribe</button></form>',
+    )
+    await page.goto(server.PREFIX + "/")
+    updates: List[None] = []
+    page.webmcp.on("toolsupdated", lambda: updates.append(None))
+    await page.locator("form").evaluate("form => form.remove()")
+    await expect_poll(lambda: len(updates), 1)
+    assert await page.webmcp.tools() == []
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_025_web_mcp_events_should_subscribe_only_while_tool_event_listeners_are_present(
+    page: Page, server: Server
+) -> None:
+    await page.goto(server.EMPTY_PAGE)
+    protocol_updates: List[None] = []
+
+    def on_protocol_update(event: channels.PageWebmcpToolsUpdatedEvent) -> None:
+        protocol_updates.append(None)
+
+    page._impl_obj._channel.onWebmcpToolsUpdated(on_protocol_update)
+    once_updates: List[None] = []
+    page.webmcp.once("toolsupdated", lambda: once_updates.append(None))
+    await page.evaluate(
+        """async () => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      const controller = window.controller = new AbortController();
+      await modelContext.registerTool({ name: 'echo', description: 'Echoes', async execute() {} }, { signal: controller.signal });
+    }"""
+    )
+    await expect_poll(lambda: len(once_updates), 1)
+    assert len(protocol_updates) == 1
+    await page.evaluate("() => window.controller.abort()")
+    assert await page.webmcp.tools() == []
+    assert len(protocol_updates) == 1
+    updates: List[None] = []
+
+    def on_updated() -> None:
+        updates.append(None)
+
+    page.webmcp.on("toolsupdated", on_updated)
+    page.webmcp.on("toolsupdated", on_updated)
+    page.webmcp.remove_listener("toolsupdated", on_updated)
+    await page.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'echo', description: 'Echoes', async execute() {} });
+    }"""
+    )
+    await expect_poll(lambda: len(updates), 1)
+    assert len(once_updates) == 1
+    assert len(protocol_updates) == 2
+    page.webmcp.remove_listener("toolsupdated", on_updated)
+    await page.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'late', description: 'Registered later', async execute() {} });
+    }"""
+    )
+    assert len(await page.webmcp.tools()) == 2
+    assert len(protocol_updates) == 2
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_026_web_mcp_events_should_keep_events_in_one_frame_when_another_frame_removes_its_listener(
+    page: Page, server: Server
+) -> None:
+    serve(server, "/", f'<iframe src="{server.PREFIX}/frame.html"></iframe>')
+    serve(server, "/frame.html", "")
+    await page.goto(server.PREFIX + "/")
+    child_frame = page.frames[1]
+    child_updates: List[None] = []
+
+    def on_main_updated() -> None:
+        pass
+
+    page.webmcp.on("toolsupdated", on_main_updated)
+    child_frame.webmcp.on("toolsupdated", lambda: child_updates.append(None))
+    page.webmcp.remove_listener("toolsupdated", on_main_updated)
+    await child_frame.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'add', description: 'Adds two numbers', async execute() {} });
+    }"""
+    )
+    await expect_poll(lambda: len(child_updates), 1)
+
+
+@pytest.mark.only_browser("chromium")
+async def test_WM_027_web_mcp_events_should_emit_toolsupdated_in_a_cross_origin_frame_attached_after_subscribing(
+    page: Page, server: Server
+) -> None:
+    serve(server, "/frame.html", "")
+    await page.goto(server.EMPTY_PAGE)
+    page.webmcp.on("toolsupdated", lambda: None)
+    await page.set_content(
+        f'<iframe allow="tools" src="{server.CROSS_PROCESS_PREFIX}/frame.html"></iframe>'
+    )
+    child_frame = page.frames[1]
+    child_updates: List[None] = []
+    child_frame.webmcp.on("toolsupdated", lambda: child_updates.append(None))
+    await child_frame.evaluate(
+        """() => {
+      const modelContext = document.modelContext || navigator.modelContext;
+      modelContext.registerTool({ name: 'add', description: 'Adds two numbers', async execute() {} });
+    }"""
+    )
+    await expect_poll(lambda: len(child_updates), 1)

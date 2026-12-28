@@ -3724,6 +3724,11 @@ scheme["PageScreencastFrameEvent"] = t_object(
         "viewportHeight": t_int,
     }
 )
+scheme["PageWebmcpToolsUpdatedEvent"] = t_object(
+    {
+        "frame": t_channel(["Frame"]),
+    }
+)
 scheme["PageWebSocketRouteEvent"] = t_object(
     {
         "webSocketRoute": t_channel(["WebSocketRoute"]),
@@ -4327,6 +4332,7 @@ scheme["PageUpdateSubscriptionParams"] = t_object(
                 "response",
                 "requestFinished",
                 "requestFailed",
+                "webmcpToolsUpdated",
             ]
         ),
         "enabled": t_boolean,
