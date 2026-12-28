@@ -282,6 +282,11 @@ class Page(ChannelOwner):
                 Events.Page.WebSocket, WebSocket.from_(event["webSocket"])
             )
         )
+        self._channel.onWebmcpToolsUpdated(
+            lambda event: Frame.from_(event["frame"]).webmcp.emit(
+                Events.WebMCP.ToolsUpdated
+            )
+        )
         self._channel.onWorker(
             lambda event: self._on_worker(Worker.from_(event["worker"]))
         )
@@ -309,6 +314,7 @@ class Page(ChannelOwner):
                 Events.Page.RequestFinished: "requestFinished",
                 Events.Page.RequestFailed: "requestFailed",
                 Events.Page.FileChooser: "fileChooser",
+                Events.WebMCP.ToolsUpdated: "webmcpToolsUpdated",
             }
         )
 

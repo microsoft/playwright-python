@@ -18120,7 +18120,9 @@ class Page(SyncContextManager):
         ```
 
         ```py
-        frame = page.frame(url=r\".*domain.*\")
+        import re
+
+        frame = page.frame(url=re.compile(r\".*domain.*\"))
         ```
 
         Parameters
@@ -23886,6 +23888,44 @@ class WebMCP(SyncBase):
                 )
             )
         )
+
+    @typing.overload
+    def on(
+        self, event: Literal["toolsupdated"], f: typing.Callable[["None"], "None"]
+    ) -> None:
+        """
+        Fired when the frame registers or unregisters tools, including declarative tools. Use `web_mcp.tools()` to read the
+        current list of tools. Navigation and frame detachment reset the frame's tools without firing this event.
+
+        `page.webmcp` reports the main frame's tools only. Listen on a child frame's `frame.webmcp` for its tools.
+
+        **NOTE** WebMCP events are currently supported only in Chromium with WebMCP enabled.
+        """
+
+    @typing.overload
+    def on(self, event: str, f: typing.Callable[..., None]) -> None: ...
+
+    def on(self, event: str, f: typing.Callable[..., None]) -> None:
+        return super().on(event=event, f=f)
+
+    @typing.overload
+    def once(
+        self, event: Literal["toolsupdated"], f: typing.Callable[["None"], "None"]
+    ) -> None:
+        """
+        Fired when the frame registers or unregisters tools, including declarative tools. Use `web_mcp.tools()` to read the
+        current list of tools. Navigation and frame detachment reset the frame's tools without firing this event.
+
+        `page.webmcp` reports the main frame's tools only. Listen on a child frame's `frame.webmcp` for its tools.
+
+        **NOTE** WebMCP events are currently supported only in Chromium with WebMCP enabled.
+        """
+
+    @typing.overload
+    def once(self, event: str, f: typing.Callable[..., None]) -> None: ...
+
+    def once(self, event: str, f: typing.Callable[..., None]) -> None:
+        return super().once(event=event, f=f)
 
     def tools(
         self,

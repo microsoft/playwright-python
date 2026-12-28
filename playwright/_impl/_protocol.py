@@ -2198,6 +2198,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
                     "response",
                     "requestFinished",
                     "requestFailed",
+                    "webmcpToolsUpdated",
                 ],
             },
             "enabled": "boolean",

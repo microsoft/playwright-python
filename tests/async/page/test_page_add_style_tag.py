@@ -14,12 +14,16 @@
 
 """Port of tests/page/page-add-style-tag.spec.ts."""
 
+import asyncio
 import os
+import re
 from pathlib import Path
 from typing import Optional
 
-from playwright.async_api import Error, Page
-from tests.server import Server
+from twisted.internet import reactor
+
+from playwright.async_api import Error, Page, expect
+from tests.server import Server, TestServerRequest
 
 BODY_BACKGROUND_COLOR = (
     "window.getComputedStyle(document.querySelector('body'))"
@@ -96,6 +100,7 @@ async def test_AT_019_should_throw_when_added_with_content_to_the_csp_page(
     except Error as e:
         error = e
     assert error
+    assert re.search(r"Content[- ]Security[- ]Policy", error.message)
 
 
 async def test_AT_020_should_throw_when_added_with_url_to_the_csp_page(
@@ -108,3 +113,31 @@ async def test_AT_020_should_throw_when_added_with_url_to_the_csp_page(
     except Error as e:
         error = e
     assert error
+    assert re.search(r"Content[- ]Security[- ]Policy", error.message)
+
+
+async def test_AT_024_should_ignore_unrelated_csp_errors_when_added_with_url(
+    page: Page, server: Server
+) -> None:
+    server.set_csp("/empty.html", "connect-src 'none'")
+    await page.goto(server.EMPTY_PAGE)
+    loop = asyncio.get_running_loop()
+    response: asyncio.Future[TestServerRequest] = loop.create_future()
+    # Python: the server handler runs on the reactor thread.
+    server.set_route(
+        "/slow", lambda request: loop.call_soon_threadsafe(response.set_result, request)
+    )
+
+    async def handle() -> None:
+        request = await response
+        await page.evaluate("() => fetch('/blocked').catch(() => {})")
+
+        def finish() -> None:
+            request.setHeader("Content-Type", "text/css")
+            request.write(b"body { color: rgb(0, 128, 0); }")
+            request.finish()
+
+        reactor.callFromThread(finish)
+
+    await asyncio.gather(page.add_style_tag(url="/slow"), handle())
+    await expect(page.locator("body")).to_have_css("color", "rgb(0, 128, 0)")

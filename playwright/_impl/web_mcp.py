@@ -22,19 +22,53 @@ playwright/_impl/_api_structures.py.
 from typing import TYPE_CHECKING, Any, List, Optional, cast
 
 from playwright._impl._api_structures import WebMCPTool
+from playwright._impl.event_emitter import EventEmitter, Listener
+from playwright._impl.events import Events
 from playwright._impl.js_handle import parse_result, serialize_argument
 
 if TYPE_CHECKING:  # pragma: no cover
     from playwright._impl.frame import Frame
+    from playwright._impl.page import Page
 
 
-class WebMCP:
+class WebMCP(EventEmitter):
     def __init__(self, frame: "Frame") -> None:
+        super().__init__()
         self._frame = frame
         # Python: the generated API reads the event loop and the dispatcher fiber of
         # each object.
         self._loop = frame._loop
         self._dispatcher_fiber = frame._dispatcher_fiber
+
+    def add_listener(self, type: str, listener: Listener) -> "WebMCP":
+        super().add_listener(type, listener)
+        self._update_subscription(type)
+        return self
+
+    # Python: EventEmitter.on() is a method, not an alias of add_listener().
+    def on(self, type: str, listener: Listener) -> "WebMCP":
+        return self.add_listener(type, listener)
+
+    def prepend_listener(self, type: str, listener: Listener) -> "WebMCP":
+        super().prepend_listener(type, listener)
+        self._update_subscription(type)
+        return self
+
+    def remove_listener(self, type: str, listener: Listener) -> "WebMCP":
+        super().remove_listener(type, listener)
+        self._update_subscription(type)
+        return self
+
+    def _update_subscription(self, event: str) -> None:
+        if event != Events.WebMCP.ToolsUpdated:
+            return
+        # All frames share the subscription of the page.
+        # Python: the upstream non-null assertion; every WebMCP frame has a page.
+        page = cast("Page", self._frame._page)
+        page._update_subscription(
+            event,
+            any(frame.webmcp.listener_count(event) for frame in page.frames),
+        )
 
     async def tools(self, timeout: Optional[float]) -> List[WebMCPTool]:
         tools = (

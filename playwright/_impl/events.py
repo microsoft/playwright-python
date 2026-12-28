@@ -90,6 +90,9 @@ class Events:
         FrameReceived = "framereceived"
         FrameSent = "framesent"
 
+    class WebMCP:
+        ToolsUpdated = "toolsupdated"
+
     class Worker:
         Close = "close"
         Console = "console"
