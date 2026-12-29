@@ -20,6 +20,7 @@ implementation of the API can use it.
 
 import json
 import re
+from functools import lru_cache
 from typing import TYPE_CHECKING, Callable, Dict, Optional, Pattern, Tuple, Union
 from urllib.parse import quote
 
@@ -135,6 +136,8 @@ def url_matches(
     return match(url_string)
 
 
+# Python: cache glob resolution to avoid repeating the Python URL parser per request.
+@lru_cache(maxsize=512)
 def resolve_glob_to_regex_pattern(
     base_url: Optional[str], glob: str, websocket_url: bool = None
 ) -> str:
