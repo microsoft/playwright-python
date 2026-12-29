@@ -15,9 +15,11 @@
 """Python only: tests of behaviors that no upstream test covers."""
 
 import asyncio
+import time
+from typing import Union
 
 from playwright.async_api import Page, WebSocket
-from tests.server import Server, WebSocketProtocol
+from tests.server import Server, WebSocketProtocol, reactor
 
 
 async def test_should_emit_close_events(page: Page, server: Server) -> None:
@@ -81,3 +83,41 @@ async def test_should_emit_binary_frame_events(page: Page, server: Server) -> No
     await done_task
     assert sent == [b"\x00\x01\x02\x03\x04", "echo-bin"]
     assert received == ["incoming", b"\x04\x02"]
+
+
+async def test_expect_websocket_should_not_miss_the_first_frame(
+    page: Page, server: Server
+) -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3450.
+    # The number of turns in wait_for_next_task() must cover this chain of reactions.
+    async def keep_loop_busy() -> None:
+        # The client then reads the WebSocket and its first frame together.
+        while True:
+            time.sleep(0.005)
+            await asyncio.sleep(0)
+
+    # The page opens the WebSocket when the test finishes this request.
+    server.set_route("/start", lambda request: None)
+    await page.goto(server.EMPTY_PAGE)
+    start, _ = await asyncio.gather(
+        server.wait_for_request("/start"),
+        page.evaluate(
+            """port => {
+            fetch('/start').then(() => {
+                const ws = new WebSocket('ws://localhost:' + port + '/ws');
+                ws.addEventListener('open', () => ws.send('first'));
+            });
+        }""",
+            server.PORT,
+        ),
+    )
+    frame: "asyncio.Future[Union[bytes, str]]" = asyncio.Future()
+    busy_task = asyncio.create_task(keep_loop_busy())
+    try:
+        async with page.expect_websocket() as ws_info:
+            reactor.callFromThread(start.finish)
+            ws = await ws_info.value
+            ws.on("framesent", lambda payload: frame.set_result(payload))
+        assert await frame == "first"
+    finally:
+        busy_task.cancel()
