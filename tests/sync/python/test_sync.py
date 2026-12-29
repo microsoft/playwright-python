@@ -292,6 +292,7 @@ def test_sync_calls_should_raise_after_driver_exit(
     launch_arguments: Dict[str, Any],
     tmp_path: Path,
 ) -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3449.
     # Regression test for https://github.com/microsoft/playwright-python/pull/3187.
     # Run in a subprocess with a timeout, the calls used to spin forever instead of raising.
     script = tmp_path / "driver_exit.py"
@@ -321,13 +322,16 @@ def test_sync_calls_should_raise_after_driver_exit(
                 def expect_event():
                     with page.expect_event("console", timeout=0):
                         transport._proc.kill()
+                        error = error_of(lambda: page.goto("about:blank"))
+                        assert "Connection closed while reading from the driver" in error, error
 
                 def dispose_route():
                     with route:
                         pass
 
                 for callback in [expect_event, page.title, dispose_route, browser.close]:
-                    assert "Playwright connection closed" in error_of(callback), callback
+                    error = error_of(callback)
+                    assert "Playwright connection closed" in error, error
             """
         )
     )
@@ -338,6 +342,7 @@ def test_sync_calls_should_raise_after_driver_exit(
         timeout=60,
     )
     assert result.returncode == 0, result.stderr
+    assert "Future exception was never retrieved" not in result.stderr
 
 
 class Interrupted(BaseException):

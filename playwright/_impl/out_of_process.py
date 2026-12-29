@@ -55,6 +55,15 @@ class PlaywrightClient:
                 connection._on_event_listener_error(error)
 
         transport.on_message = on_message
+
+        def on_error(future: "asyncio.Future[Any]") -> None:
+            # Python: forward driver failures to API calls, and retrieve the error
+            # also after initialization, when no task awaits this future.
+            if not future.cancelled():
+                error = future.exception()
+                connection.close(str(error) if error else None)
+
+        transport.on_error_future.add_done_callback(on_error)
         self._playwright = asyncio.ensure_future(self._run(connection))
 
     async def _run(self, connection: Connection) -> Playwright:
