@@ -318,11 +318,13 @@ def test_sync_calls_should_raise_after_driver_exit(
                 # The driver process: p.stop is bound to the context manager, whose
                 # client owns the transport.
                 transport = p.stop.__self__._client._transport
+                connection = page._impl_obj._connection
 
                 def expect_event():
                     with page.expect_event("console", timeout=0):
                         transport._proc.kill()
                         error = error_of(lambda: page.goto("about:blank"))
+                        assert connection.is_closed()
                         assert "Connection closed while reading from the driver" in error, error
 
                 def dispose_route():

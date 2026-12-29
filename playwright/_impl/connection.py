@@ -393,6 +393,10 @@ class Connection(EventEmitter):
         self._callbacks.clear()
         self.emit("close")
 
+    def is_closed(self) -> bool:
+        # Python only: expose the connection state for driver lifecycle checks.
+        return self._closed_error is not None
+
     def _validator_from_wire_context(self) -> ValidatorContext:
         return ValidatorContext(
             t_channel_impl=self._t_channel_impl_from_wire,
