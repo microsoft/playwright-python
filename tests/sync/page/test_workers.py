@@ -14,6 +14,7 @@
 
 """Port of tests/page/workers.spec.ts."""
 
+import asyncio
 import re
 import time
 from pathlib import Path
@@ -21,7 +22,8 @@ from typing import Any, Callable, List, Optional
 
 import pytest
 
-from playwright.sync_api import Error, Page, Worker
+from playwright._impl._greenlets import wait_for_future
+from playwright.sync_api import ConsoleMessage, Error, Page, Worker
 from tests.server import Server, TestServerRequest
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
 
@@ -104,6 +106,51 @@ def test_WO_004_should_report_console_logs(page: Page) -> None:
     assert message.text == "1"
     # Firefox's juggler had an issue that reported worker blob urls as frame urls.
     assert "blob" not in page.url
+
+
+def test_WO_033_should_report_worker_console_text_on_page_and_context(
+    page: Page, browser_name: str, browser_major_version: int
+) -> None:
+    if browser_name == "chromium" and browser_major_version < 143:
+        pytest.skip("needs workerScriptLoaded event")
+    with page.expect_event("worker") as worker_info:
+        page.evaluate(
+            "() => new Worker(URL.createObjectURL(new Blob(['42'], { type: 'application/javascript' })))"
+        )
+    worker = worker_info.value
+    page_message_promise: asyncio.Future[ConsoleMessage] = page._loop.create_future()
+    context_message_promise: asyncio.Future[ConsoleMessage] = page._loop.create_future()
+    page.once("console", page_message_promise.set_result, omit_args=True)
+    page.context.once("console", context_message_promise.set_result, omit_args=True)
+    worker.evaluate("() => console.log('worker message', { foo: 'bar' })")
+    # Python: bare futures are awaited by the dispatcher greenlet.
+    wait_for_future(page._loop, page._dispatcher_fiber, page_message_promise)
+    wait_for_future(page._loop, page._dispatcher_fiber, context_message_promise)
+    page_message = page_message_promise.result()
+    context_message = context_message_promise.result()
+    assert page_message is context_message
+    assert "worker message" in page_message.text
+    assert page_message.page == page
+    assert page_message.worker == worker
+    assert page_message.args == []
+
+
+def test_WO_034_should_keep_reporting_worker_console_logs_after_another_listener_is_removed(
+    page: Page, browser_name: str, browser_major_version: int
+) -> None:
+    if browser_name == "chromium" and browser_major_version < 143:
+        pytest.skip("needs workerScriptLoaded event")
+    with page.expect_event("worker") as worker_info:
+        page.evaluate(
+            "() => new Worker(URL.createObjectURL(new Blob(['42'], { type: 'application/javascript' })))"
+        )
+    worker = worker_info.value
+    messages: List[str] = []
+    worker.on("console", lambda message: messages.append(message.text))
+    with worker.expect_event("console"):
+        worker.evaluate("() => console.log('first')")
+    worker.evaluate("() => console.log('second')")
+    expect_poll(page, lambda: messages, ["first", "second"])
 
 
 def test_WO_005_should_have_timestamp_on_worker_console_messages(

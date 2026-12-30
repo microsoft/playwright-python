@@ -40,17 +40,24 @@ class WebMCP(EventEmitter):
         self._loop = frame._loop
         self._dispatcher_fiber = frame._dispatcher_fiber
 
-    def add_listener(self, type: str, listener: Listener) -> "WebMCP":
-        super().add_listener(type, listener)
+    def add_listener(
+        self, type: str, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "WebMCP":
+        # Python: accept the options of EventEmitter; WebMCP does not use omitArgs.
+        super().add_listener(type, listener, omit_args)
         self._update_subscription(type)
         return self
 
     # Python: EventEmitter.on() is a method, not an alias of add_listener().
-    def on(self, type: str, listener: Listener) -> "WebMCP":
-        return self.add_listener(type, listener)
+    def on(
+        self, type: str, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "WebMCP":
+        return self.add_listener(type, listener, omit_args)
 
-    def prepend_listener(self, type: str, listener: Listener) -> "WebMCP":
-        super().prepend_listener(type, listener)
+    def prepend_listener(
+        self, type: str, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "WebMCP":
+        super().prepend_listener(type, listener, omit_args)
         self._update_subscription(type)
         return self
 

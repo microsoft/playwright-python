@@ -1091,7 +1091,6 @@ scheme["BrowserContextConsoleEvent"] = t_object(
     {
         "type": t_string,
         "text": t_string,
-        "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
         "location": t_object(
             {
                 "url": t_string,
@@ -1102,6 +1101,7 @@ scheme["BrowserContextConsoleEvent"] = t_object(
         "timestamp": t_float,
     },
     {
+        "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
         "page": t_channel(["Page"]),
         "worker": t_channel(["Worker"]),
     },
@@ -1466,6 +1466,7 @@ scheme["BrowserContextUpdateSubscriptionParams"] = t_object(
         "event": t_enum(
             [
                 "console",
+                "consoleText",
                 "dialog",
                 "dialogClosed",
                 "request",
@@ -1901,7 +1902,6 @@ scheme["ElectronApplicationConsoleEvent"] = t_object(
     {
         "type": t_string,
         "text": t_string,
-        "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
         "location": t_object(
             {
                 "url": t_string,
@@ -1910,7 +1910,10 @@ scheme["ElectronApplicationConsoleEvent"] = t_object(
             }
         ),
         "timestamp": t_float,
-    }
+    },
+    {
+        "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
+    },
 )
 scheme["ElectronApplicationBrowserWindowParams"] = t_object(
     {
@@ -3778,7 +3781,6 @@ scheme["PageConsoleMessagesResult"] = t_object(
                 {
                     "type": t_string,
                     "text": t_string,
-                    "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
                     "location": t_object(
                         {
                             "url": t_string,
@@ -3787,7 +3789,10 @@ scheme["PageConsoleMessagesResult"] = t_object(
                         }
                     ),
                     "timestamp": t_float,
-                }
+                },
+                {
+                    "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
+                },
             )
         ),
     }
@@ -4325,6 +4330,7 @@ scheme["PageUpdateSubscriptionParams"] = t_object(
         "event": t_enum(
             [
                 "console",
+                "consoleText",
                 "dialog",
                 "dialogClosed",
                 "fileChooser",
@@ -5136,7 +5142,6 @@ scheme["WorkerConsoleEvent"] = t_object(
     {
         "type": t_string,
         "text": t_string,
-        "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
         "location": t_object(
             {
                 "url": t_string,
@@ -5145,7 +5150,10 @@ scheme["WorkerConsoleEvent"] = t_object(
             }
         ),
         "timestamp": t_float,
-    }
+    },
+    {
+        "args": t_array(t_channel(["ElementHandle", "JSHandle"])),
+    },
 )
 scheme["WorkerCloseEvent"] = t_optional(t_object({}))
 scheme["WorkerWebSocketEvent"] = t_object(

@@ -235,9 +235,11 @@ class TestServerRequest(http.Request):
             )
 
         if self._is_web_socket_upgrade():
-            # Like upstream's 'upgrade' handler: waitForUpgrade() takes every upgrade.
+            # Like upstream's 'upgrade' handler: waitForUpgrade() takes the next upgrade.
             if server._upgrade_callback:
-                server._upgrade_callback(UpgradeActions(self))
+                callback = server._upgrade_callback
+                server._upgrade_callback = None
+                callback(UpgradeActions(self))
                 return
             if path == "/ws-401":
                 # cast: mypy reads the zope ITransport interface as a plain function.
@@ -433,8 +435,7 @@ class Server:
     def wait_for_upgrade(self) -> 'asyncio.Future["UpgradeActions"]':
         """Port of waitForUpgrade(): the next WebSocket upgrade request waits for the test.
 
-        The future resolves with the UpgradeActions of the first upgrade request. Like
-        upstream, every later upgrade request waits too, until reset().
+        The future resolves with the UpgradeActions of the next upgrade request.
         """
         future: asyncio.Future[UpgradeActions] = (
             asyncio.get_running_loop().create_future()
@@ -591,6 +592,11 @@ class UpgradeSocket:
     def destroy(self) -> None:
         """Closes the connection, like socket.destroy()."""
         reactor.callFromThread(self._transport.loseConnection)
+
+    def end(self, data: Union[str, bytes]) -> None:
+        """Writes a final response and closes the connection, like socket.end()."""
+        self.write(data)
+        self.destroy()
 
 
 class UpgradeActions:

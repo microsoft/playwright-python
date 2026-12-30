@@ -25,7 +25,7 @@ looked up twice (self._on_close) is the same listener.
 import asyncio
 import inspect
 import sys
-from typing import Any, Callable, Dict, List, Optional, Set, Union
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Union
 from weakref import WeakSet
 
 from playwright._impl._errors import listener_error_types
@@ -71,16 +71,22 @@ class EventEmitter:
         )
 
     def emit(self, type: EventType, *args: Any) -> bool:
+        return self._emit(type, lambda omit_args: args)
+
+    def _emit(
+        self,
+        type: EventType,
+        args_for: Callable[[bool], Optional[Sequence[Any]]],
+    ) -> bool:
         events = self._events
         handler = events.get(type)
         if handler is None:
             return False
 
-        if not isinstance(handler, list):
-            self._call_handler(type, handler, args)
-        else:
-            listeners = list(handler)
-            for listener in listeners:
+        listeners = [handler] if not isinstance(handler, list) else list(handler)
+        for listener in listeners:
+            args = args_for(omits_args(listener))
+            if args is not None:
                 self._call_handler(type, listener, args)
         return True
 
@@ -126,16 +132,36 @@ class EventEmitter:
         # Python: an unhandled rejection crashes Node.js; see report_unhandled_error().
         report_unhandled_error(error)
 
-    def add_listener(self, type: EventType, listener: Listener) -> "EventEmitter":
-        return self._add_listener(type, listener, False)
+    def add_listener(
+        self, type: EventType, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "EventEmitter":
+        return self._add_listener(type, listener, False, omit_args)
 
-    def on(self, type: EventType, listener: Listener) -> "EventEmitter":
-        return self._add_listener(type, listener, False)
+    def on(
+        self, type: EventType, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "EventEmitter":
+        return self._add_listener(type, listener, False, omit_args)
 
     def _add_listener(
-        self, type: EventType, listener: Listener, prepend: bool
+        self,
+        type: EventType,
+        listener: Listener,
+        prepend: bool,
+        omit_args: Optional[bool],
     ) -> "EventEmitter":
         check_listener(listener)
+        if omit_args:
+            if wrapped_listener(listener) is None:
+                original_listener = listener
+
+                # Python: a closure stands for listener.bind(this); functions have
+                # no receiver in Python.
+                def wrapper(*args: Any) -> Any:
+                    return original_listener(*args)
+
+                setattr(wrapper, "listener", original_listener)
+                listener = wrapper
+            setattr(listener, "omit_args", True)
         events = self._events
         # To avoid recursion in the case that type == "newListener"! Before
         # adding it to the listeners, first emit "newListener".
@@ -180,19 +206,25 @@ class EventEmitter:
 
         return self
 
-    def prepend_listener(self, type: EventType, listener: Listener) -> "EventEmitter":
-        return self._add_listener(type, listener, True)
+    def prepend_listener(
+        self, type: EventType, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "EventEmitter":
+        return self._add_listener(type, listener, True, omit_args)
 
-    def once(self, type: EventType, listener: Listener) -> "EventEmitter":
+    def once(
+        self, type: EventType, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "EventEmitter":
         check_listener(listener)
-        self.on(type, OnceWrapper(self, type, listener).wrapper_function)
+        self.on(type, OnceWrapper(self, type, listener).wrapper_function, omit_args)
         return self
 
     def prepend_once_listener(
-        self, type: EventType, listener: Listener
+        self, type: EventType, listener: Listener, omit_args: Optional[bool] = None
     ) -> "EventEmitter":
         check_listener(listener)
-        self.prepend_listener(type, OnceWrapper(self, type, listener).wrapper_function)
+        self.prepend_listener(
+            type, OnceWrapper(self, type, listener).wrapper_function, omit_args
+        )
         return self
 
     def remove_listener(self, type: EventType, listener: Listener) -> "EventEmitter":
@@ -275,8 +307,11 @@ class EventEmitter:
         if not events:
             return
 
-        # not listening for removeListener, no need to emit
-        if events.get("removeListener") is None:
+        # Subclasses may override removeListener to update protocol subscriptions.
+        if (
+            events.get("removeListener") is None
+            and self.__class__.remove_listener is EventEmitter.remove_listener
+        ):
             if type is None:
                 self._events = {}
                 self._events_count = 0
@@ -390,6 +425,10 @@ def unwrap_listeners(arr: List[Listener]) -> List[Listener]:
 
 def wrapped_listener(listener: Listener) -> Optional[Listener]:
     return getattr(listener, "listener", None)
+
+
+def omits_args(listener: Listener) -> bool:
+    return bool(getattr(listener, "omit_args", False))
 
 
 def report_unhandled_error(error: BaseException) -> None:

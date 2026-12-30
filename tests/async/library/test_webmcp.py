@@ -24,6 +24,7 @@ import pytest
 from playwright._impl import protocol_types as channels
 from playwright.async_api import Browser, BrowserType, Error, Page
 from tests.server import Server, TestServerRequest
+from tests.utils import REGISTER_ANNOTATED_WEB_MCP_TOOL
 
 pytestmark = pytest.mark.skip_browser("webkit")
 
@@ -43,28 +44,33 @@ async def browser(
             }
         }
         if browser_name == "firefox"
-        else {"args": ["--enable-features=WebMCP"]}
+        else {"args": ["--enable-features=WebMCP,WebMCPv2"]}
     )
     browser = await browser_type.launch(**launch_arguments, **options)
     yield browser
     await browser.close()
 
 
+@pytest.fixture(scope="module")
+def browser_major_version(browser: Browser) -> int:
+    return int(browser.version.split(".")[0])
+
+
 def register_script(tools: str) -> str:
     return f"""<script>
     const modelContext = document.modelContext || navigator.modelContext;
+    {REGISTER_ANNOTATED_WEB_MCP_TOOL}
     {tools}
   </script>"""
 
 
 ADD = """
-  modelContext.registerTool({
+  registerAnnotatedTool({
     name: 'add',
     description: 'Adds two numbers',
     inputSchema: { type: 'object', properties: { a: { type: 'number' }, b: { type: 'number' } }, required: ['a', 'b'] },
-    annotations: { readOnlyHint: true },
     async execute(input) { return { content: [{ type: 'text', text: String(input.a + input.b) }] }; },
-  });
+  }, { readOnly: true });
 """
 
 ADD_SCHEMA = {
@@ -203,10 +209,10 @@ async def test_WM_005_should_throw_when_the_tool_throws(
 
     with pytest.raises(Error) as exc_info:
         await page.webmcp.call_tool("throwing")
-    # Chromium does not report the error that the tool threw.
+    # Chromium before 162 does not report the error that the tool threw.
     assert re.search(
         (
-            r"the invocation failed|Tool execution failed"
+            r"the invocation failed|Tool execution failed|ToolExecutionError: boom"
             if browser_name == "chromium"
             else r"boom"
         ),
@@ -449,6 +455,49 @@ async def expect_poll(actual: Callable[[], Any], expected: Any) -> None:
     while actual() != expected and time.monotonic() < deadline:
         await asyncio.sleep(1)
     assert actual() == expected
+
+
+async def test_WM_028_should_list_consequential_and_untrusted_content_annotations(
+    page: Page, server: Server, browser_name: str, browser_major_version: int
+) -> None:
+    if browser_name != "chromium" or browser_major_version < 154:
+        pytest.skip("The consequential annotation needs Chromium 154 or later")
+    serve(
+        server,
+        "/",
+        register_script(
+            """
+    registerAnnotatedTool({
+      name: 'checkout',
+      description: 'Places the order',
+      inputSchema: { type: 'object' },
+      async execute() {},
+    }, { consequential: true });
+    registerAnnotatedTool({
+      name: 'reviews',
+      description: 'Lists the reviews',
+      inputSchema: { type: 'object' },
+      async execute() {},
+    }, { readOnly: true, untrustedContent: true });
+  """
+        ),
+    )
+    await page.goto(server.PREFIX + "/")
+    tools = sorted(await page.webmcp.tools(), key=lambda tool: tool["name"])
+    assert tools == [
+        {
+            "name": "checkout",
+            "description": "Places the order",
+            "inputSchema": {"type": "object"},
+            "annotations": {"consequential": True},
+        },
+        {
+            "name": "reviews",
+            "description": "Lists the reviews",
+            "inputSchema": {"type": "object"},
+            "annotations": {"readOnly": True, "untrustedContent": True},
+        },
+    ]
 
 
 @pytest.mark.only_browser("chromium")

@@ -1100,6 +1100,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
                 "type": "enum",
                 "literals": [
                     "console",
+                    "consoleText",
                     "dialog",
                     "dialogClosed",
                     "request",
@@ -2191,6 +2192,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
                 "type": "enum",
                 "literals": [
                     "console",
+                    "consoleText",
                     "dialog",
                     "dialogClosed",
                     "fileChooser",

@@ -39,7 +39,7 @@ from typing import (
 
 from playwright._impl.client_stack_trace import capture_library_stack_trace
 from playwright._impl.errors import Error, patch_error_message
-from playwright._impl.event_emitter import EventEmitter
+from playwright._impl.event_emitter import EventEmitter, omits_args
 from playwright._impl.protocol.validator import (
     ValidationError,
     ValidatorContext,
@@ -231,7 +231,9 @@ class ChannelOwner(EventEmitter):
         self._event_to_subscription_mapping = mapping
 
     def _update_subscription(self, event: str, enabled: bool) -> None:
-        protocol_event = self._event_to_subscription_mapping.get(str(event))
+        self._send_subscription(self._subscription_for(event, False), enabled)
+
+    def _send_subscription(self, protocol_event: Optional[str], enabled: bool) -> None:
         if protocol_event:
             # Python: .catch(() => {}).
             fire_and_forget(
@@ -240,34 +242,60 @@ class ChannelOwner(EventEmitter):
                 )
             )
 
-    def on(self, type: str, listener: Listener) -> "ChannelOwner":
-        if not self.listener_count(type):
-            self._update_subscription(type, True)
-        super().on(type, listener)
+    def _subscription_for(self, event: str, omit_args: bool) -> Optional[str]:
+        mapping = self._event_to_subscription_mapping
+        return (mapping.get(f"{event}:omitArgs") if omit_args else None) or mapping.get(
+            str(event)
+        )
+
+    def _has_subscribers(self, event: str, protocol_event: Optional[str]) -> bool:
+        return any(
+            self._subscription_for(event, omits_args(listener)) == protocol_event
+            for listener in self.raw_listeners(event)
+        )
+
+    def _subscribe(self, event: str, omit_args: Optional[bool]) -> None:
+        protocol_event = self._subscription_for(event, bool(omit_args))
+        if not self._has_subscribers(event, protocol_event):
+            self._send_subscription(protocol_event, True)
+
+    def _unsubscribe(self, event: str) -> None:
+        # Python: dict.fromkeys preserves the iteration order of the JS Set.
+        for protocol_event in dict.fromkeys(
+            [self._subscription_for(event, False), self._subscription_for(event, True)]
+        ):
+            if not self._has_subscribers(event, protocol_event):
+                self._send_subscription(protocol_event, False)
+
+    def on(
+        self, type: str, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "ChannelOwner":
+        self._subscribe(type, omit_args)
+        super().on(type, listener, omit_args)
         return self
 
-    def add_listener(self, type: str, listener: Listener) -> "ChannelOwner":
-        if not self.listener_count(type):
-            self._update_subscription(type, True)
-        super().add_listener(type, listener)
+    def add_listener(
+        self, type: str, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "ChannelOwner":
+        self._subscribe(type, omit_args)
+        super().add_listener(type, listener, omit_args)
         return self
 
-    def prepend_listener(self, type: str, listener: Listener) -> "ChannelOwner":
-        if not self.listener_count(type):
-            self._update_subscription(type, True)
-        super().prepend_listener(type, listener)
+    def prepend_listener(
+        self, type: str, listener: Listener, omit_args: Optional[bool] = None
+    ) -> "ChannelOwner":
+        self._subscribe(type, omit_args)
+        super().prepend_listener(type, listener, omit_args)
         return self
 
     def off(self, type: str, listener: Listener) -> "ChannelOwner":
         super().off(type, listener)
-        if not self.listener_count(type):
-            self._update_subscription(type, False)
+        self._unsubscribe(type)
         return self
 
     def remove_listener(self, type: str, listener: Listener) -> "ChannelOwner":
         super().remove_listener(type, listener)
-        if not self.listener_count(type):
-            self._update_subscription(type, False)
+        self._unsubscribe(type)
         return self
 
     def _adopt(self, child: "ChannelOwner") -> None:

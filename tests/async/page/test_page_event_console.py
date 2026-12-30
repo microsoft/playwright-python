@@ -15,6 +15,7 @@
 """Port of tests/page/page-event-console.spec.ts."""
 
 
+import asyncio
 import re
 import time
 from typing import Any, Callable, List, Optional
@@ -33,6 +34,201 @@ async def poll_until_equal(
     while actual() != expected and time.monotonic() < deadline:
         await page.wait_for_timeout(100)
     assert actual() == expected
+
+
+def count_client_handles(page: Page) -> int:
+    return sum(
+        obj._type in ("JSHandle", "ElementHandle")
+        for obj in page._impl_obj._connection._objects.values()
+    )
+
+
+async def test_CM_021_should_stream_console_text_without_argument_handles(
+    page: Page, server: Server
+) -> None:
+    before = count_client_handles(page)
+    messages: List[ConsoleMessage] = []
+    page.on("console", lambda message: messages.append(message), omit_args=True)
+    server.set_content(
+        "/consoletext.html",
+        """<body><script>
+    for (let i = 0; i < 300; i++)
+      console.log('message', { i }, document.body);
+  </script></body>""",
+        "text/html",
+    )
+    await page.goto(server.PREFIX + "/consoletext.html")
+    assert len(messages) == 300
+    assert messages[0].type == "log"
+    assert "message" in messages[0].text
+    assert messages[0].location["url"] == server.PREFIX + "/consoletext.html"
+    assert messages[0].location["line"] == 2
+    assert isinstance(messages[0].location["column"], (int, float))
+    assert isinstance(messages[0].timestamp, (int, float))
+    assert messages[0].page == page
+    assert messages[0].worker is None
+    assert messages[0].args == []
+    assert count_client_handles(page) == before
+    await page.clear_console_messages()
+    assert count_client_handles(page) == before
+
+
+async def test_CM_022_should_keep_console_arguments_with_a_console_text_listener(
+    page: Page,
+) -> None:
+    text_promise: asyncio.Future[ConsoleMessage] = (
+        asyncio.get_running_loop().create_future()
+    )
+    page.once("console", text_promise.set_result, omit_args=True)
+    async with page.context.expect_event("console") as message_info:
+        await page.evaluate("() => console.log({ foo: 'bar' }, document.body)")
+    text = await text_promise
+    message = await message_info.value
+    assert text.text == message.text
+    assert text.type == message.type
+    assert text.location == message.location
+    assert text.timestamp == message.timestamp
+    assert text.args == []
+    assert await message.args[0].json_value() == {"foo": "bar"}
+    element = message.args[1].as_element()
+    assert element
+    assert await element.evaluate("element => element.tagName") == "BODY"
+
+
+async def test_CM_023_should_stream_context_console_text_without_argument_handles(
+    page: Page,
+) -> None:
+    before = count_client_handles(page)
+    message_promise: asyncio.Future[ConsoleMessage] = (
+        asyncio.get_running_loop().create_future()
+    )
+    page.context.once("console", message_promise.set_result, omit_args=True)
+    await page.evaluate("() => console.log('context message', { foo: 'bar' })")
+    message = await message_promise
+    assert "context message" in message.text
+    assert message.page == page
+    assert message.args == []
+    assert count_client_handles(page) == before
+
+
+async def test_CM_024_should_remove_console_text_subscriptions_independently(
+    page: Page,
+) -> None:
+    text_messages: List[ConsoleMessage] = []
+    console_messages: List[ConsoleMessage] = []
+
+    def on_text(message: ConsoleMessage) -> None:
+        text_messages.append(message)
+
+    def on_console(message: ConsoleMessage) -> None:
+        console_messages.append(message)
+
+    page.on("console", on_text, omit_args=True)
+    page.on("console", on_console)
+    await page.evaluate("() => console.log({ first: true })")
+    page.remove_listener("console", on_text)
+    await page.evaluate("() => console.log({ second: true })")
+    assert len(text_messages) == 1
+    assert len(console_messages) == 2
+    assert await console_messages[1].args[0].json_value() == {"second": True}
+    page.on("console", on_text, omit_args=True)
+    page.remove_listener("console", on_console)
+    before = count_client_handles(page)
+    await page.evaluate("() => console.log({ third: true })")
+    assert len(text_messages) == 2
+    assert len(console_messages) == 2
+    assert count_client_handles(page) == before
+
+
+async def test_CM_025_should_omit_console_arguments_per_listener_on_the_same_page(
+    page: Page,
+) -> None:
+    text_messages: List[ConsoleMessage] = []
+    messages: List[ConsoleMessage] = []
+    page.on("console", lambda message: text_messages.append(message), omit_args=True)
+    page.on("console", lambda message: messages.append(message), omit_args=False)
+    await page.evaluate("() => console.log({ foo: 'bar' })")
+    assert len(text_messages) == 1
+    assert len(messages) == 1
+    assert text_messages[0].text == messages[0].text
+    assert text_messages[0].args == []
+    assert await messages[0].args[0].json_value() == {"foo": "bar"}
+
+
+async def test_CM_026_should_remove_all_console_listeners_with_omitted_arguments(
+    page: Page,
+) -> None:
+    messages: List[ConsoleMessage] = []
+
+    def listener(message: ConsoleMessage) -> None:
+        messages.append(message)
+
+    # Python: addListener, removeAllListeners and prependListener are on the implementation.
+    wrapped = page._wrap_handler(listener)
+    page._impl_obj.add_listener("console", wrapped, omit_args=True)
+    await page.evaluate("() => console.log({ first: true })")
+    page._impl_obj.remove_all_listeners("console")
+    before = count_client_handles(page)
+    await page.evaluate("() => console.log({ second: true })")
+    assert len(messages) == 1
+    assert count_client_handles(page) == before
+    page._impl_obj.prepend_listener("console", wrapped, omit_args=True)
+    await page.evaluate("() => console.log({ third: true })")
+    assert len(messages) == 2
+    assert messages[1].args == []
+    assert count_client_handles(page) == before
+
+
+async def test_CM_027_should_keep_console_history_arguments_with_omitted_listener_arguments(
+    page: Page,
+) -> None:
+    messages: List[ConsoleMessage] = []
+    page.on("console", lambda message: messages.append(message), omit_args=True)
+    await page.evaluate("() => console.log({ foo: 'bar' })")
+    history = await page.console_messages()
+    assert len(messages) == 1
+    assert messages[0].args == []
+    assert len(history) == 1
+    assert await history[0].args[0].json_value() == {"foo": "bar"}
+
+
+async def test_CM_028_should_call_console_listeners_in_order_with_omitted_arguments(
+    page: Page,
+) -> None:
+    calls: List[str] = []
+    page.on("console", lambda message: calls.append("second"), omit_args=True)
+    page.on("console", lambda message: calls.append("third"))
+    # Python: prependListener is on the implementation.
+    page._impl_obj.prepend_listener(
+        "console", lambda message: calls.append("first"), omit_args=True
+    )
+    page.context.on("console", lambda message: calls.append("fourth"))
+    await page.evaluate("() => console.log('hello')")
+    assert calls == ["first", "second", "third", "fourth"]
+
+
+async def test_CM_029_should_receive_all_messages_after_console_messages_with_omitted_arguments(
+    page: Page,
+) -> None:
+    await page.evaluate(
+        """() => {
+    let i = 0;
+    const log = () => {
+      for (let j = 0; j < 5; j++)
+        console.log('message' + i++);
+      if (i < 100)
+        setTimeout(log, 0);
+    };
+    setTimeout(log, 0);
+  }"""
+    )
+    messages = await page.console_messages()
+    page.on("console", lambda message: messages.append(message), omit_args=True)
+    await poll_until_equal(
+        page,
+        lambda: [message.text for message in messages],
+        [f"message{i}" for i in range(100)],
+    )
 
 
 async def test_CM_001_should_work_smoke(page: Page, browser_name: str) -> None:

@@ -1321,6 +1321,7 @@ class BrowserContextChannel(Channel):
         self,
         event: Literal[
             "console",
+            "consoleText",
             "dialog",
             "dialogClosed",
             "request",
@@ -1495,7 +1496,7 @@ class BrowserContextChannel(Channel):
                 {
                     "type": event["type"],
                     "text": event["text"],
-                    "args": event["args"],
+                    "args": event.get("args"),
                     "location": event["location"],
                     "timestamp": event["timestamp"],
                     "page": event.get("page"),
@@ -2056,7 +2057,7 @@ class ElectronApplicationChannel(Channel):
                 {
                     "type": event["type"],
                     "text": event["text"],
-                    "args": event["args"],
+                    "args": event.get("args"),
                     "location": event["location"],
                     "timestamp": event["timestamp"],
                 }
@@ -4698,6 +4699,7 @@ class PageChannel(Channel):
         self,
         event: Literal[
             "console",
+            "consoleText",
             "dialog",
             "dialogClosed",
             "fileChooser",
@@ -5630,7 +5632,7 @@ class WorkerChannel(Channel):
                 {
                     "type": event["type"],
                     "text": event["text"],
-                    "args": event["args"],
+                    "args": event.get("args"),
                     "location": event["location"],
                     "timestamp": event["timestamp"],
                 }

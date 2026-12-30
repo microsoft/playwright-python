@@ -317,6 +317,10 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `AR-178` | `page/to-match-aria-snapshot.spec.ts` | active attribute |
 | `AR-179` | `page/to-match-aria-snapshot.spec.ts` | should distinguish empty and omitted accessible names |
 | `AR-180` | `page/page-aria-snapshot-json.spec.ts` | should snapshot boxes when the frame has no bounding box |
+| `AR-181` | `page/page-aria-snapshot-ai.spec.ts` | should snapshot a lazy iframe before and after it loads |
+| `AR-182` | `page/page-aria-snapshot-ai.spec.ts` | should wait for an iframe that is still loading |
+| `AR-183` | `page/page-aria-snapshot-ai.spec.ts` | should respect depth limit across iframe boundaries |
+| `AR-187` | `page/page-aria-snapshot.spec.ts` | should respect aria-owns inside shadow dom |
 
 ### AT — Add script and style tags
 
@@ -496,6 +500,9 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BC-083` | `library/browsercontext-reuse.spec.ts` | reuse {launch, connect} › should update viewport and media *(2 copies)* |
 | `BC-084` | `library/browsercontext-basic.spec.ts` | should locate only visible elements when configured |
 | `BC-089` | `library/browsercontext-pages.spec.ts` | should click in a page opened in the background |
+| `BC-090` | `library/browsercontext-events.spec.ts` | should omit context console arguments with a regular page listener |
+| `BC-091` | `library/browsercontext-events.spec.ts` | should not transfer omitted console arguments from unrelated pages |
+| `BC-092` | `library/browsercontext-events.spec.ts` | should omit console arguments with a regular listener on another page |
 
 ### BP — Browsers path
 
@@ -518,6 +525,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BR-008` | `library/browser-server.spec.ts` | should start and stop pipe server |
 | `BR-009` | `library/browser-server.spec.ts` | should write descriptor on start and remove on stop |
 | `BR-010` | `library/browser-server.spec.ts` | should start ws server with host/port and produce well-formed endpoint |
+| `BR-011` | `library/browser-server.spec.ts` | should refuse web pages when bound to {localhost, 0.0.0.0} *(2 copies)* |
 
 ### BT — BrowserType
 
@@ -627,11 +635,17 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `BT-104` | `library/browsertype-launch-server.spec.ts` | launch server › should handle timeout |
 | `BT-105` | `library/browsertype-connect.spec.ts` | run-server should exit when stdin closes |
 | `BT-106` | `library/browsertype-launch-server.spec.ts` | launch server › launch-server should exit with an error when startup fails |
-| `BT-107` | `library/browsertype-launch-server.spec.ts` | launch server › should accept only the Host headers from allowedHosts |
-| `BT-108` | `library/browsertype-connect.spec.ts` | run-server should accept only the Host headers from --allowed-hosts |
+| `BT-107` | `library/browsertype-launch-server.spec.ts` | launch server › should accept the Host headers from allowedHosts |
+| `BT-108` | `library/browsertype-connect.spec.ts` | run-server should accept the Host headers from --allowed-hosts |
 | `BT-109` | `library/webkit/launcher.spec.ts` | should {include, skip} links when tabbing on the initial page of a persistent context *(2 copies)* |
 | `BT-110` | `library/webkit/launcher.spec.ts` | should tab through buttons and links when the browser opts in |
 | `BT-111` | `library/browsertype-connect.spec.ts` | should only listen for exposed network connections on loopback |
+| `BT-112` | `library/browsertype-connect.spec.ts` | should strip access-key headers case-insensitively on redirect |
+| `BT-113` | `library/browsertype-connect.spec.ts` | should resolve relative Location header on redirect |
+| `BT-114` | `library/browsertype-connect.spec.ts` | should report HTTP error on redirect without Location header |
+| `BT-115` | `library/browsertype-connect.spec.ts` | run-server should refuse web pages on {localhost, 0.0.0.0} *(2 copies)* |
+| `BT-116` | `library/browsertype-connect.spec.ts` | run-server should accept any Host header on all interfaces |
+| `BT-117` | `library/browsertype-connect.spec.ts` | run-server should refuse all kinds of web page origins |
 
 ### BU — Before unload
 
@@ -799,6 +813,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `CD-057` | `library/chromium/connect-over-cdp.spec.ts` | should connect to an existing page that activated a prerender |
 | `CD-058` | `library/chromium/connect-over-cdp.spec.ts` | should click in a background page with noDefaults |
 | `CD-059` | `library/chromium/connect-over-cdp.spec.ts` | should not attribute a child frame request to the main frame when connecting to a busy page |
+| `CD-060` | `library/chromium/session.spec.ts` | should emit close event for browser CDP session when browser closes |
+| `CD-061` | `library/chromium/connect-over-cdp.spec.ts` | should emit close event on CDPSessions when connectOverCDP disconnects |
 
 ### CF — Code frame
 
@@ -1017,6 +1033,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `CG-193` | `library/inspector/cli-codegen-csharp.spec.ts` | should save storage state through Context in {nunit, mstest, xunit} *(3 copies)* |
 | `CG-194` | `library/inspector/cli-codegen-1.spec.ts` | cli codegen › should generate C# code that clears a multiple select |
 | `CG-195` | `library/inspector/cli-codegen-1.spec.ts` | cli codegen › should double click with options |
+| `CG-196` | `library/unit/codegen.spec.ts` | python › should merge device overrides before passing keyword arguments to new\_context |
+| `CG-197` | `library/inspector/cli-codegen-javascript.spec.ts` | should preserve --save-har-glob in standalone JavaScript |
 
 ### CH — Check
 
@@ -1419,6 +1437,15 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `CM-018` | `page/page-event-console.spec.ts` | clearConsoleMessages should work |
 | `CM-019` | `page/page-event-console.spec.ts` | consoleMessages since-navigation filter should work |
 | `CM-020` | `page/page-event-console.spec.ts` | pageErrors since-navigation filter should work |
+| `CM-021` | `page/page-event-console.spec.ts` | should stream console text without argument handles |
+| `CM-022` | `page/page-event-console.spec.ts` | should keep console arguments with a console text listener |
+| `CM-023` | `page/page-event-console.spec.ts` | should stream context console text without argument handles |
+| `CM-024` | `page/page-event-console.spec.ts` | should remove console text subscriptions independently |
+| `CM-025` | `page/page-event-console.spec.ts` | should omit console arguments per listener on the same page |
+| `CM-026` | `page/page-event-console.spec.ts` | should remove all console listeners with omitted arguments |
+| `CM-027` | `page/page-event-console.spec.ts` | should keep console history arguments with omitted listener arguments |
+| `CM-028` | `page/page-event-console.spec.ts` | should call console listeners in order with omitted arguments |
+| `CM-029` | `page/page-event-console.spec.ts` | should receive all messages after consoleMessages with omitted arguments |
 
 ### CN — Channels
 
@@ -1885,6 +1912,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `EE-058` | `library/events/listener-errors.spec.ts` | should capture rejections from promises and thenables |
 | `EE-059` | `library/events/listener-errors.spec.ts` | should read then only once and handle errors while inspecting thenables |
 | `EE-060` | `library/events/listener-errors.spec.ts` | should not swallow unhandled rejections or recurse on error listener failures |
+| `EE-061` | `page/page-listeners.spec.ts` | should stop console events on the channel after removeAllListeners |
 
 ### EF — Expose function
 
@@ -2877,6 +2905,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `FE-190` | `library/browsercontext-fetch.spec.ts` | should read expires date without a time zone as UTC |
 | `FE-191` | `library/global-fetch-cookie.spec.ts` | should send cookies with longer paths first |
 | `FE-192` | `library/browsercontext-fetch.spec.ts` | should send browser context cookies with longer paths first |
+| `FE-193` | `library/global-fetch.spec.ts` | should not schedule negative timers for a short positive timeout |
 
 ### FF — Firefox
 
@@ -3269,6 +3298,12 @@ subsystem, add a row to the Subsystems table. Then update this file:
 |---|---|---|
 | `HS-001` | `library/unit/http-server.spec.ts` | should not serve files through a symlink that leaves the folder |
 | `HS-002` | `library/unit/http-server.spec.ts` | should close upgrade requests to unknown paths |
+| `HS-003` | `library/unit/http-server.spec.ts` | should refuse unknown host names on {127.0.0.1, 0.0.0.0} *(2 copies)* |
+| `HS-004` | `library/unit/http-server.spec.ts` | should add allowed hosts to the default ones |
+| `HS-005` | `library/unit/http-server.spec.ts` | should refuse requests that can change state from pages of other origins |
+| `HS-006` | `library/unit/http-server.spec.ts` | should name the refused host and the option to allow it |
+| `HS-007` | `library/unit/http-server.spec.ts` | should serve own scripts behind a proxy that changes Host |
+| `HS-008` | `library/unit/http-server.spec.ts` | should refuse WebSockets from pages of other origins |
 
 ### HT — Hit target
 
@@ -4221,7 +4256,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 
 | ID | File | Title |
 |---|---|---|
-| `PC-001` | `library/playwright-client.spec.ts` | should connect from a page and drive the same browser |
+| `PC-001` | `library/playwright-client.spec.ts` | should connect from a page through a proxy and drive the same browser |
 
 ### PD — PDF
 
@@ -5163,6 +5198,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `ST-032` | `page/page-cache-storage.spec.ts` | CacheStorage entry should survive page.reload() |
 | `ST-033` | `library/browsercontext-storage-state.spec.ts` | should read IndexedDB values in the encoding of older versions |
 | `ST-034` | `library/browsercontext-storage-state.spec.ts` | should round-trip typed arrays in IndexedDB |
+| `ST-035` | `library/browsercontext-storage-state.spec.ts` | should round-trip cyclic and shared references in IndexedDB |
 
 ### TA — Tap
 
@@ -5384,6 +5420,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `TV-138` | `library/snapshot-renderer.spec.ts` | snapshot renderer neutralizes link resource hints |
 | `TV-139` | `library/trace-viewer.spec.ts` | should not render link resource hints |
 | `TV-140` | `library/trace-viewer.spec.ts` | should show CORS failure reasons |
+| `TV-141` | `library/trace-viewer.spec.ts` | show-trace should refuse unknown host names on all interfaces |
+| `TV-142` | `library/trace-viewer.spec.ts` | should not load viewer files in pages of a different origin |
 
 ### TZ — Timezone
 
@@ -5640,6 +5678,7 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `WM-025` | `library/webmcp.spec.ts` | WebMCP events › should subscribe only while tool event listeners are present |
 | `WM-026` | `library/webmcp.spec.ts` | WebMCP events › should keep events in one frame when another frame removes its listener |
 | `WM-027` | `library/webmcp.spec.ts` | WebMCP events › should emit toolsupdated in a cross-origin frame attached after subscribing |
+| `WM-028` | `library/webmcp.spec.ts` | should list consequential and untrusted content annotations |
 
 ### WO — Workers
 
@@ -5677,6 +5716,8 @@ subsystem, add a row to the Subsystems table. Then update this file:
 | `WO-030` | `library/browsercontext-service-worker-policy.spec.ts` | block › should not throw error on about:blank |
 | `WO-031` | `library/browsercontext-service-worker-policy.spec.ts` | block › should not throw error in opaque sandboxed iframe |
 | `WO-032` | `page/workers.spec.ts` | should run a shared worker after redirected dedicated workers |
+| `WO-033` | `page/workers.spec.ts` | should report worker console text on page and context |
+| `WO-034` | `page/workers.spec.ts` | should keep reporting worker console logs after another listener is removed |
 
 ### WS — WebSocket
 

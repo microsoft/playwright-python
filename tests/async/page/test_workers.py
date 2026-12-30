@@ -23,7 +23,7 @@ from typing import Any, Callable, List, Optional
 
 import pytest
 
-from playwright.async_api import Error, Page, Worker
+from playwright.async_api import ConsoleMessage, Error, Page, Worker
 from tests.server import Server, TestServerRequest
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
 
@@ -113,6 +113,53 @@ async def test_WO_004_should_report_console_logs(page: Page) -> None:
     assert message.text == "1"
     # Firefox's juggler had an issue that reported worker blob urls as frame urls.
     assert "blob" not in page.url
+
+
+async def test_WO_033_should_report_worker_console_text_on_page_and_context(
+    page: Page, browser_name: str, browser_major_version: int
+) -> None:
+    if browser_name == "chromium" and browser_major_version < 143:
+        pytest.skip("needs workerScriptLoaded event")
+    async with page.expect_event("worker") as worker_info:
+        await page.evaluate(
+            "() => new Worker(URL.createObjectURL(new Blob(['42'], { type: 'application/javascript' })))"
+        )
+    worker = await worker_info.value
+    page_message_promise: asyncio.Future[ConsoleMessage] = (
+        asyncio.get_running_loop().create_future()
+    )
+    context_message_promise: asyncio.Future[ConsoleMessage] = (
+        asyncio.get_running_loop().create_future()
+    )
+    page.once("console", page_message_promise.set_result, omit_args=True)
+    page.context.once("console", context_message_promise.set_result, omit_args=True)
+    await worker.evaluate("() => console.log('worker message', { foo: 'bar' })")
+    page_message, context_message = await asyncio.gather(
+        page_message_promise, context_message_promise
+    )
+    assert page_message is context_message
+    assert "worker message" in page_message.text
+    assert page_message.page == page
+    assert page_message.worker == worker
+    assert page_message.args == []
+
+
+async def test_WO_034_should_keep_reporting_worker_console_logs_after_another_listener_is_removed(
+    page: Page, browser_name: str, browser_major_version: int
+) -> None:
+    if browser_name == "chromium" and browser_major_version < 143:
+        pytest.skip("needs workerScriptLoaded event")
+    async with page.expect_event("worker") as worker_info:
+        await page.evaluate(
+            "() => new Worker(URL.createObjectURL(new Blob(['42'], { type: 'application/javascript' })))"
+        )
+    worker = await worker_info.value
+    messages: List[str] = []
+    worker.on("console", lambda message: messages.append(message.text))
+    async with worker.expect_event("console"):
+        await worker.evaluate("() => console.log('first')")
+    await worker.evaluate("() => console.log('second')")
+    await expect_poll(page, lambda: messages, ["first", "second"])
 
 
 async def test_WO_005_should_have_timestamp_on_worker_console_messages(

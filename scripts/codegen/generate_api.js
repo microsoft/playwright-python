@@ -837,9 +837,17 @@ function eventPayload(clazz, event) {
 function emitEventMethod(clazz, method, out) {
   const events = clazz.events;
   const handlerReturn = isAsync ? 'typing.Union[typing.Awaitable[None], None]' : 'None';
+  const eventOptions = event => buildMember(clazz, event).keywordOnly;
+  const allOptions = new Map();
+  for (const event of events) {
+    for (const option of eventOptions(event))
+      allOptions.set(option.name, option);
+  }
+  const options = [...allOptions.values()].sort((a, b) => byName(a.name, b.name));
+  const optionParams = params => params.length ? `, *, ${params.map(p => `${p.name}: ${paramAnnotation(p)}`).join(', ')}` : '';
   for (const event of events) {
     out.push('    @typing.overload');
-    out.push(`    def ${method}(self, event: Literal['${event.name.toLowerCase()}'], f: typing.Callable[['${eventPayload(clazz, event)}'], '${handlerReturn}']) -> None:`);
+    out.push(`    def ${method}(self, event: Literal['${event.name.toLowerCase()}'], f: typing.Callable[['${eventPayload(clazz, event)}'], '${handlerReturn}']${optionParams(eventOptions(event))}) -> None:`);
     out.push(`        """${formatComment(renderSpec(event.spec), ' '.repeat(8))}"""`);
   }
   if (events.length === 1 || rules.dynamicEventClasses.includes(clazz.name)) {
@@ -847,8 +855,11 @@ function emitEventMethod(clazz, method, out) {
     out.push(`    def ${method}(self, event: str, f: typing.Callable[...,${handlerReturn}]) -> None: ...`);
     out.push('');
   }
-  out.push(`    def ${method}(self, event: str, f: typing.Callable[...,${handlerReturn}]) -> None:`);
-  out.push(`        return super().${method}(event=event,f=f)`);
+  out.push(`    def ${method}(self, event: str, f: typing.Callable[...,${handlerReturn}]${optionParams(options)}) -> None:`);
+  if (options.length)
+    out.push(`        self._impl_obj.${method}(event, self._wrap_handler(f)${options.map(p => `,${p.name}=${p.name}`).join('')})`);
+  else
+    out.push(`        return super().${method}(event=event,f=f)`);
 }
 
 /**

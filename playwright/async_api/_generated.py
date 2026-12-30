@@ -2803,6 +2803,8 @@ class BrowserContext(AsyncContextManager):
         f: typing.Callable[
             ["ConsoleMessage"], "typing.Union[typing.Awaitable[None], None]"
         ],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
         """
         Emitted when JavaScript within the page calls one of console API methods, e.g. `console.log` or `console.dir`.
@@ -2820,6 +2822,13 @@ class BrowserContext(AsyncContextManager):
 
         context.on(\"console\", print_args)
         await page.evaluate(\"console.log('hello', 5, { foo: 'bar' })\")
+        ```
+
+        If you do not need the arguments, receive the messages without argument handles. This uses less memory when there
+        are many messages:
+
+        ```py
+        context.on(\"console\", lambda msg: print(msg.type, msg.text), omit_args=True)
         ```"""
 
     @typing.overload
@@ -3035,8 +3044,10 @@ class BrowserContext(AsyncContextManager):
         self,
         event: str,
         f: typing.Callable[..., typing.Union[typing.Awaitable[None], None]],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
-        return super().on(event=event, f=f)
+        self._impl_obj.on(event, self._wrap_handler(f), omit_args=omit_args)
 
     @typing.overload
     def once(
@@ -3068,6 +3079,8 @@ class BrowserContext(AsyncContextManager):
         f: typing.Callable[
             ["ConsoleMessage"], "typing.Union[typing.Awaitable[None], None]"
         ],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
         """
         Emitted when JavaScript within the page calls one of console API methods, e.g. `console.log` or `console.dir`.
@@ -3085,6 +3098,13 @@ class BrowserContext(AsyncContextManager):
 
         context.on(\"console\", print_args)
         await page.evaluate(\"console.log('hello', 5, { foo: 'bar' })\")
+        ```
+
+        If you do not need the arguments, receive the messages without argument handles. This uses less memory when there
+        are many messages:
+
+        ```py
+        context.on(\"console\", lambda msg: print(msg.type, msg.text), omit_args=True)
         ```"""
 
     @typing.overload
@@ -3300,8 +3320,10 @@ class BrowserContext(AsyncContextManager):
         self,
         event: str,
         f: typing.Callable[..., typing.Union[typing.Awaitable[None], None]],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
-        return super().once(event=event, f=f)
+        self._impl_obj.once(event, self._wrap_handler(f), omit_args=omit_args)
 
     @property
     def pages(self) -> typing.List["Page"]:
@@ -19255,6 +19277,8 @@ class Page(AsyncContextManager):
         f: typing.Callable[
             ["ConsoleMessage"], "typing.Union[typing.Awaitable[None], None]"
         ],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
         """
         Emitted when JavaScript within the page calls one of console API methods, e.g. `console.log` or `console.dir`.
@@ -19272,6 +19296,13 @@ class Page(AsyncContextManager):
 
         page.on(\"console\", print_args)
         await page.evaluate(\"console.log('hello', 5, { foo: 'bar' })\")
+        ```
+
+        If you do not need the arguments, receive the messages without argument handles. This uses less memory when there
+        are many messages:
+
+        ```py
+        page.on(\"console\", lambda msg: print(msg.type, msg.text), omit_args=True)
         ```"""
 
     @typing.overload
@@ -19543,8 +19574,10 @@ class Page(AsyncContextManager):
         self,
         event: str,
         f: typing.Callable[..., typing.Union[typing.Awaitable[None], None]],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
-        return super().on(event=event, f=f)
+        self._impl_obj.on(event, self._wrap_handler(f), omit_args=omit_args)
 
     @typing.overload
     def once(
@@ -19562,6 +19595,8 @@ class Page(AsyncContextManager):
         f: typing.Callable[
             ["ConsoleMessage"], "typing.Union[typing.Awaitable[None], None]"
         ],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
         """
         Emitted when JavaScript within the page calls one of console API methods, e.g. `console.log` or `console.dir`.
@@ -19579,6 +19614,13 @@ class Page(AsyncContextManager):
 
         page.on(\"console\", print_args)
         await page.evaluate(\"console.log('hello', 5, { foo: 'bar' })\")
+        ```
+
+        If you do not need the arguments, receive the messages without argument handles. This uses less memory when there
+        are many messages:
+
+        ```py
+        page.on(\"console\", lambda msg: print(msg.type, msg.text), omit_args=True)
         ```"""
 
     @typing.overload
@@ -19850,8 +19892,10 @@ class Page(AsyncContextManager):
         self,
         event: str,
         f: typing.Callable[..., typing.Union[typing.Awaitable[None], None]],
+        *,
+        omit_args: typing.Optional[bool] = None,
     ) -> None:
-        return super().once(event=event, f=f)
+        self._impl_obj.once(event, self._wrap_handler(f), omit_args=omit_args)
 
     async def opener(self) -> typing.Optional["Page"]:
         """Page.opener
@@ -23408,15 +23452,6 @@ class Tracing(AsyncBase):
 
         Start tracing. Disposing the returned `Disposable` stops tracing without saving the trace, similarly to calling
         `tracing.stop()` without a path.
-
-        **NOTE** You probably want to
-        [enable tracing in your config file](https://playwright.dev/docs/api/class-testoptions#test-options-trace) instead
-        of using `Tracing.start`.
-
-        The `context.tracing` API captures browser operations and network activity, but it doesn't record test assertions
-        (like `expect` calls). We recommend
-        [enabling tracing through Playwright Test configuration](https://playwright.dev/docs/api/class-testoptions#test-options-trace),
-        which includes those assertions and provides a more complete trace for debugging test failures.
 
         **Usage**
 

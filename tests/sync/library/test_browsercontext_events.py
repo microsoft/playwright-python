@@ -19,7 +19,7 @@ from typing import Any, Callable, List
 
 import pytest
 
-from playwright.sync_api import BrowserContext, Page
+from playwright.sync_api import BrowserContext, ConsoleMessage, Page
 from tests.server import Server, TestServerRequest
 from tests.utils import must
 
@@ -34,6 +34,54 @@ def poll_until_equal(
         time.sleep(0.1)
         value = actual()
     assert value == expected
+
+
+def test_BC_090_should_omit_context_console_arguments_with_a_regular_page_listener(
+    context: BrowserContext, page: Page
+) -> None:
+    text_messages: List[ConsoleMessage] = []
+    context.on("console", lambda message: text_messages.append(message), omit_args=True)
+    with page.expect_event("console") as message_info:
+        page.evaluate("() => console.log({ foo: 'bar' })")
+    message = message_info.value
+    assert len(text_messages) == 1
+    assert text_messages[0].text == message.text
+    assert text_messages[0].args == []
+    assert message.args[0].json_value() == {"foo": "bar"}
+
+
+def test_BC_091_should_not_transfer_omitted_console_arguments_from_unrelated_pages(
+    context: BrowserContext, page: Page
+) -> None:
+    other_page = context.new_page()
+    messages: List[ConsoleMessage] = []
+    page.on("console", lambda message: messages.append(message), omit_args=True)
+    channel = context._impl_obj._channel
+    events: List[Any] = []
+    channel.on("console", lambda message: events.append(message))
+    other_page.evaluate("() => console.log({ unrelated: true })")
+    assert len(events) == 0
+    assert len(messages) == 0
+    page.evaluate("() => console.log({ related: true })")
+    assert len(events) == 1
+    assert len(messages) == 1
+    assert messages[0].args == []
+
+
+def test_BC_092_should_omit_console_arguments_with_a_regular_listener_on_another_page(
+    context: BrowserContext, page: Page
+) -> None:
+    other_page = context.new_page()
+    other_page.on("console", lambda message: None)
+    messages: List[ConsoleMessage] = []
+    page.on("console", lambda message: messages.append(message), omit_args=True)
+    channel = context._impl_obj._channel
+    events: List[Any] = []
+    channel.on("console", lambda message: events.append(message))
+    page.evaluate("() => console.log({ foo: 'bar' })")
+    assert len(messages) == 1
+    assert len(events) == 1
+    assert events[0].get("args") is None
 
 
 def test_BC_032_console_event_should_work_smoke(page: Page) -> None:

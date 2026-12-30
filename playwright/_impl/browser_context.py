@@ -189,18 +189,29 @@ class BrowserContext(ChannelOwner):
             worker = Worker.from_nullable(event["worker"])
             page = Page.from_nullable(event["page"])
             console_message = ConsoleMessage(event, page, worker, self)
+            message_without_args = ConsoleMessage(
+                {**event, "args": None}, page, worker, self
+            )
+
+            def args_for(omit_args: bool) -> Optional[List[ConsoleMessage]]:
+                return (
+                    [message_without_args]
+                    if omit_args
+                    else [console_message] if event["args"] is not None else None
+                )
+
             if worker:
-                worker.emit(Events.Worker.Console, console_message)
+                worker._emit(Events.Worker.Console, args_for)
             if page:
-                page.emit(Events.Page.Console, console_message)
+                page._emit(Events.Page.Console, args_for)
             if worker and worker in self._service_workers:
                 scope = self._service_worker_scope(worker)
                 # Python: a for loop has no scope of its own, so the page of the loop
                 # is scope_page.
                 for scope_page in list(self._pages):
                     if scope and scope_page.url.startswith(scope):
-                        scope_page.emit(Events.Page.Console, console_message)
-            self.emit(Events.BrowserContext.Console, console_message)
+                        scope_page._emit(Events.Page.Console, args_for)
+            self._emit(Events.BrowserContext.Console, args_for)
 
         self._channel.onConsole(on_console)
 
@@ -303,6 +314,7 @@ class BrowserContext(ChannelOwner):
         self._set_event_to_subscription_mapping(
             {
                 Events.BrowserContext.Console: "console",
+                f"{Events.BrowserContext.Console}:omitArgs": "consoleText",
                 Events.BrowserContext.Dialog: "dialog",
                 Events.BrowserContext.DialogClosed: "dialogClosed",
                 Events.BrowserContext.Request: "request",

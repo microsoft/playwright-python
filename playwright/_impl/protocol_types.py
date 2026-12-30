@@ -663,7 +663,7 @@ class BrowserContextConsoleEventLocation(TypedDict):
 class BrowserContextConsoleEvent(TypedDict):
     type: str
     text: str
-    args: List[JSHandleChannel]
+    args: Optional[List[JSHandleChannel]]
     location: BrowserContextConsoleEventLocation
     timestamp: float
     page: Optional[PageChannel]
@@ -923,7 +923,7 @@ class ElectronApplicationConsoleEventLocation(TypedDict):
 class ElectronApplicationConsoleEvent(TypedDict):
     type: str
     text: str
-    args: List[JSHandleChannel]
+    args: Optional[List[JSHandleChannel]]
     location: ElectronApplicationConsoleEventLocation
     timestamp: float
 
@@ -1510,7 +1510,7 @@ class PageConsoleMessagesResultMessagesLocation(TypedDict):
 class PageConsoleMessagesResultMessages(TypedDict):
     type: str
     text: str
-    args: List[JSHandleChannel]
+    args: NotRequired[List[JSHandleChannel]]
     location: PageConsoleMessagesResultMessagesLocation
     timestamp: float
 
@@ -2157,7 +2157,7 @@ class WorkerConsoleEventLocation(TypedDict):
 class WorkerConsoleEvent(TypedDict):
     type: str
     text: str
-    args: List[JSHandleChannel]
+    args: Optional[List[JSHandleChannel]]
     location: WorkerConsoleEventLocation
     timestamp: float
 

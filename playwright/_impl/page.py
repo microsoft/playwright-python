@@ -307,6 +307,7 @@ class Page(ChannelOwner):
         self._set_event_to_subscription_mapping(
             {
                 Events.Page.Console: "console",
+                f"{Events.Page.Console}:omitArgs": "consoleText",
                 Events.Page.Dialog: "dialog",
                 Events.Page.DialogClosed: "dialogClosed",
                 Events.Page.Request: "request",

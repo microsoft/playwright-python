@@ -347,6 +347,27 @@ async def test_CD_006_should_reject_pending_cdp_session_calls_when_the_browser_i
         browser_server.close()
 
 
+async def test_CD_061_should_emit_close_event_on_cdp_sessions_when_connect_over_cdp_disconnects(
+    browser_type: BrowserType, port: int, launch_arguments: Dict
+) -> None:
+    browser_server = await launch(browser_type, launch_arguments, port)
+    try:
+        cdp_browser = await browser_type.connect_over_cdp(f"http://127.0.0.1:{port}/")
+        context = cdp_browser.contexts[0]
+        page = await context.new_page()
+        page_session = await context.new_cdp_session(page)
+        browser_session = await cdp_browser.new_browser_cdp_session()
+        page_closed: List[Any] = []
+        browser_closed: List[Any] = []
+        page_session.on("close", lambda s: page_closed.append(s))
+        browser_session.on("close", lambda s: browser_closed.append(s))
+        await cdp_browser.close()
+        assert page_closed == [page_session]
+        assert browser_closed == [browser_session]
+    finally:
+        await browser_server.close()
+
+
 async def test_CD_007_should_write_traces_to_provided_artifacts_dir_on_connect_over_cdp(
     browser_type: BrowserType, launch_arguments: Dict, port: int, tmp_path: Path
 ) -> None:

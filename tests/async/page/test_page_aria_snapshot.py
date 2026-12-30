@@ -1201,3 +1201,26 @@ async def test_AR_173_should_snapshot_option_and_optgroup_with_label_attribute(
         - option "Large"
   """,
     )
+
+
+async def test_AR_187_should_respect_aria_owns_inside_shadow_dom(page: Page) -> None:
+    await page.set_content(
+        """
+    <div id="host"></div>
+    <p id="p">Light</p>
+    <script>
+      const s = document.getElementById('host').attachShadow({ mode: 'open' });
+      s.innerHTML = '<a href="about:blank" aria-owns="p">Link</a><p id="p">Owned</p>';
+    </script>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - link "Link Owned":
+      - /url: about:blank
+      - text: Link
+      - paragraph: Owned
+    - paragraph: Light
+  """,
+    )

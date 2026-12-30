@@ -99,7 +99,7 @@ class ConsoleMessage:
 
     @property
     def args(self) -> List[JSHandle]:
-        return [JSHandle.from_(arg) for arg in self._event["args"]]
+        return [JSHandle.from_(arg) for arg in (self._event.get("args") or [])]
 
     @property
     def location(self) -> SourceLocation:
