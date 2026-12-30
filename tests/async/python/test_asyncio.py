@@ -25,9 +25,40 @@ from typing import Dict
 import pytest
 
 from playwright._impl.event_emitter import EventEmitter
+from playwright._impl.utils.tasks import wait_for_next_task
 from playwright.async_api import Error, Page, async_playwright
 from tests.server import Server
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
+
+
+async def test_task_boundary_should_not_wait_for_unrelated_work() -> None:
+    # Regression test for https://github.com/microsoft/playwright-python/issues/3450.
+    turns = 0
+    running = True
+
+    async def busy() -> None:
+        nonlocal turns
+        while running:
+            turns += 1
+            await asyncio.sleep(0)
+
+    future: "asyncio.Future[None]" = asyncio.get_running_loop().create_future()
+
+    async def reaction() -> None:
+        await asyncio.gather(future)
+
+    reaction_task = asyncio.create_task(reaction())
+    task = asyncio.create_task(busy())
+    await asyncio.sleep(0)
+    future.set_result(None)
+    turns = 0
+    try:
+        await wait_for_next_task()
+        assert reaction_task.done()
+        assert turns < 10
+    finally:
+        running = False
+        await asyncio.gather(task, reaction_task)
 
 
 async def test_should_cancel_underlying_protocol_calls(

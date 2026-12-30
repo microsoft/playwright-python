@@ -39,10 +39,10 @@ Rule 1 is not imitated. The rules below make the start of a function explicit wh
 matters (1.4) and leave it to asyncio where it does not.
 
 Rule 2 is imitated by one helper, `wait_for_next_task()` (see 1.17). JavaScript calls a
-macrotask a "task"; the helper waits until the next task would start: until every
-reaction to the current task has run. The transport awaits it before it dispatches the
-next message (1.13), and `setTimeout(callback, 0)` is `call_in_next_task(callback)`
-(1.11). Use them where upstream relies on a task boundary; nowhere else.
+macrotask a "task"; the helper gives the reactions to the current task five turns to run
+before the next task starts. The transport awaits it before it dispatches the next
+message (1.13), and `setTimeout(callback, 0)` is `call_in_next_task(callback)` (1.11).
+Use them where upstream relies on a task boundary; nowhere else.
 
 ### 1.2 `await` is `await`
 
@@ -325,17 +325,37 @@ In JavaScript, a task (macrotask) is a message from the driver, a timer, or an I
 callback. The reactions of promises (microtasks) all run before the next task starts.
 asyncio has no such boundary: the callback of a future, and then each task that the
 callback wakes up, is a turn of the event loop of its own, in one queue with everything
-else. So the reactions to a message are a chain of turns of unknown depth: a wait is two
-turns, an `expect_*()` is three, a `gather()` adds one more.
+else. So the reactions to a message are a chain of turns, and nothing tells when the
+chain is done.
 
-`wait_for_next_task()` waits until that chain is done: it yields until the event loop
-has no callback ready to run. Then the next message, or the callback of a 0 ms timer,
-runs as the next task would in JavaScript. Without it, a listener that user code
-registers after one event misses the next message when both messages were read from the
-pipe together.
+`wait_for_next_task()` waits five turns. That is the way from an event to the user code
+that awaits a `gather()` of an `expect_*()`:
 
-The ready queue is not public API (`loop._ready`); on a loop that does not have it, the
-helper yields twice, the depth of a wait. It stops after 100 turns.
+1. the first step of the task of the `expect_*()`, when the event comes directly after the
+   call;
+2. the callback of `asyncio.wait()` in `race()`;
+3. the task of the `expect_*()`;
+4. the callback of the `gather()`;
+5. the user code, which can now listen for the next event.
+
+Without the `gather()`, it is four turns. A sync call also runs in a task, so it needs the
+same four turns. For example, this code needs four turns when the page opens the WebSocket
+directly after the call:
+
+```python
+async with page.expect_websocket() as ws_info:
+    ws = await ws_info.value
+    ws.on("framesent", on_frame)
+```
+
+With fewer turns, this code can miss the first frame when the client reads both messages
+from the pipe together. A longer chain, such as a task that awaits the `gather()`, can miss
+the next message.
+
+Do not wait until the event loop has no callback ready to run: unrelated tasks can keep
+it busy, and then each message waits for them. When a change of `Waiter`, `race()` or
+`expect_*()` adds an `await` or a task between the event and the user code, the number of
+turns must grow with it.
 
 Use it only where upstream relies on the task boundary: the transport (1.13) and
 `setTimeout(…, 0)` (1.11). Do not use it to order the client's own code; make that

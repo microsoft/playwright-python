@@ -49,31 +49,29 @@ def fire_and_forget(awaitable: Awaitable[Any]) -> None:
     future.add_done_callback(done)
 
 
-# The most turns of the event loop that wait_for_next_task() waits.
-_MAX_TURNS = 100
-
-
 async def wait_for_next_task() -> None:
-    """Waits until the next task would start in JS: until every reaction to the
-    current task has run. See playwright/_impl/AGENTS.md, 1.17.
+    """Lets the reactions to the current task run before the next task starts. See
+    playwright/_impl/AGENTS.md, 1.17.
 
     JS calls a macrotask a task: a message from the driver, a timer, an I/O
     callback. All the promise reactions (microtasks) run before the next task.
     asyncio has one queue: the callback of a future, then each task that it wakes
-    up, is a turn of its own, and the depth of a chain of reactions is not bounded
-    (a wait, an expect_*() task, a gather, ...). So this yields until the queue is
-    empty. The queue is not public API; on a loop that does not have it, this
-    yields twice, the depth of a wait.
+    up, is a turn of its own, and nothing tells when the last reaction has run. So
+    this waits five turns, the way from an event to the code that awaits a gather()
+    of an expect_*():
+
+    1. the first step of the task of the expect_*(), when the event comes directly
+       after the call;
+    2. the callback of asyncio.wait() in race();
+    3. the task of the expect_*();
+    4. the callback of the gather();
+    5. the code that awaits it, which can now listen for the next event.
+
+    With fewer turns, that code misses an event that comes directly after the first
+    one. Do not wait for an empty queue: unrelated tasks can keep it busy.
     """
-    ready = getattr(asyncio.get_running_loop(), "_ready", None)
-    if ready is None:
+    for _ in range(5):
         await asyncio.sleep(0)
-        await asyncio.sleep(0)
-        return
-    for _ in range(_MAX_TURNS):
-        await asyncio.sleep(0)
-        if not ready:
-            return
 
 
 def call_in_next_task(callback: Callable[[], Any]) -> None:
