@@ -108,7 +108,7 @@ jobs:
         shell: bash
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - uses: microsoft/playwright/.github/actions/ci-env@281804a9e8a46930aba663f5b26624b8df5e615f # main
+    - uses: microsoft/playwright/.github/actions/ci-env@b9dd2262a6182174ae56cfea5b7fd6c008f79da6 # main
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
@@ -165,7 +165,7 @@ jobs:
         shell: bash
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-    - uses: microsoft/playwright/.github/actions/ci-env@281804a9e8a46930aba663f5b26624b8df5e615f # main
+    - uses: microsoft/playwright/.github/actions/ci-env@b9dd2262a6182174ae56cfea5b7fd6c008f79da6 # main
     - name: Set up Python
       uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
