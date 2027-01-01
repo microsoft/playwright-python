@@ -34,7 +34,7 @@ from typing import Any, Callable, Dict, Generator, List
 import pytest
 
 from playwright._impl._driver import compute_driver_executable
-from playwright.async_api import BrowserType
+from playwright.async_api import BrowserType, ConnectLaunchOptions
 from tests.helpers.client_process import ClientProcess
 from tests.helpers.remote_server import ChildProcess
 from tests.server import Server
@@ -212,6 +212,7 @@ async def test_SI_011_signals_should_handle_sigint_as_the_run_server_browser_exi
     child_process: Callable[..., ChildProcess],
     browser_type: BrowserType,
     tmp_path: Path,
+    launch_arguments: ConnectLaunchOptions,
 ) -> None:
     preload = tmp_path / "sigint-on-browser-exit.cjs"
     preload.write_text(
@@ -232,7 +233,7 @@ async def test_SI_011_signals_should_handle_sigint_as_the_run_server_browser_exi
     await asyncio.to_thread(remote_server.wait_for_output, "Listening on ")
     match = re.search(r"Listening on (\S+)", remote_server.output)
     assert match
-    browser = await browser_type.connect(match[1])
+    browser = await browser_type.connect(match[1], launch_options=launch_arguments)
     await browser.new_page()
     await browser.close()
     await asyncio.to_thread(remote_server.wait_for_output, "%%SIGINT%%")
@@ -242,14 +243,16 @@ async def test_SI_011_signals_should_handle_sigint_as_the_run_server_browser_exi
 
 @skip_on_windows
 async def test_SI_012_signals_should_exit_run_server_with_a_running_browser_on_sigterm(
-    child_process: Callable[..., ChildProcess], browser_type: BrowserType
+    child_process: Callable[..., ChildProcess],
+    browser_type: BrowserType,
+    launch_arguments: ConnectLaunchOptions,
 ) -> None:
     node, cli = compute_driver_executable()
     remote_server = child_process([node, cli, "run-server"])
     await asyncio.to_thread(remote_server.wait_for_output, "Listening on ")
     match = re.search(r"Listening on (\S+)", remote_server.output)
     assert match
-    browser = await browser_type.connect(match[1])
+    browser = await browser_type.connect(match[1], launch_options=launch_arguments)
     await browser.new_page()
     os.kill(remote_server.pid, signal.SIGTERM)
     # Python: a non-negative subprocess return code means there was no exit signal.

@@ -24,6 +24,23 @@ TARGET_CLOSED_ERROR_MESSAGE = "Target page, context or browser has been closed"
 # there are the defaults of the browser contexts.
 DEFAULT_CONTEXT_OPTIONS = {"locale": "en-US"}
 
+# Port of kRegisterAnnotatedWebMCPTool in tests/config/utils.ts.
+REGISTER_ANNOTATED_WEB_MCP_TOOL = r"""
+  function registerAnnotatedTool(tool, hints) {
+    const chromiumVersion = +(navigator.userAgent.match(/Chrome\/(\d+)/)?.[1] ?? 0);
+    if (chromiumVersion < 162) {
+      const modelContext = document.modelContext || navigator.modelContext;
+      return modelContext.registerTool({ ...tool, annotations: { readOnlyHint: hints.readOnly, consequentialHint: hints.consequential, untrustedContentHint: hints.untrustedContent } });
+    }
+    const { name, execute, ...properties } = tool;
+    const annotations = {
+      effectHint: hints.consequential ? 'consequential' : hints.readOnly ? 'none' : 'unknown',
+      outputTrustHint: hints.untrustedContent ? 'untrusted' : 'unknown',
+    };
+    return toolManager.registerTool({ name, execute, naturalLanguageProperties: { inputSchema: { type: 'object' }, outputSchema: { type: 'object' }, ...properties, annotations } });
+  }
+"""
+
 MustType = TypeVar("MustType")
 
 

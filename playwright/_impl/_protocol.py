@@ -1993,6 +1993,7 @@ COMMANDS: Dict[str, Dict[str, Dict[str, Any]]] = {
         "goBack": {"waitUntil": "LifecycleEvent?"},
         "goForward": {"waitUntil": "LifecycleEvent?"},
         "requestGC": {},
+        "crashForTests": {},
         "registerLocatorHandler": {"selector": "string", "noWaitAfter": "boolean?"},
         "resolveLocatorHandlerNoReply": {"uid": "int", "remove": "boolean?"},
         "unregisterLocatorHandler": {"uid": "int"},

@@ -4178,6 +4178,12 @@ class PageChannel(Channel):
     ) -> Awaitable[None]:
         return self._call("requestGC", {}, timeout, None)
 
+    def crashForTests(
+        self,
+        timeout: float = 0,
+    ) -> Awaitable[None]:
+        return self._call("crashForTests", {}, timeout, None, is_internal=True)
+
     def registerLocatorHandler(
         self,
         selector: str,

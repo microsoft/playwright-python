@@ -1201,3 +1201,162 @@ async def test_AR_173_should_snapshot_option_and_optgroup_with_label_attribute(
         - option "Large"
   """,
     )
+
+
+async def test_AR_187_should_respect_aria_owns_inside_shadow_dom(page: Page) -> None:
+    await page.set_content(
+        """
+    <div id="host"></div>
+    <p id="p">Light</p>
+    <script>
+      const s = document.getElementById('host').attachShadow({ mode: 'open' });
+      s.innerHTML = '<a href="about:blank" aria-owns="p">Link</a><p id="p">Owned</p>';
+    </script>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - link "Link Owned":
+      - /url: about:blank
+      - text: Link
+      - paragraph: Owned
+    - paragraph: Light
+  """,
+    )
+
+
+async def test_AR_188_should_snapshot_shadow_content_of_a_display_contents_host(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-button>
+      <template shadowrootmode=open><style>:host { display: contents }</style><button>Save</button></template>
+    </my-button>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - button "Save"
+  """,
+    )
+
+
+async def test_AR_189_should_snapshot_shadow_text_of_a_display_contents_host(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-text style="display: contents"><template shadowrootmode=open>Shadow text</template></my-text>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - text: Shadow text
+  """,
+    )
+
+
+async def test_AR_190_should_snapshot_slot_fallback_content_of_a_display_contents_host(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-button style="display: contents"><template shadowrootmode=open><slot><button>Fallback</button></slot></template></my-button>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - button "Fallback"
+  """,
+    )
+
+
+async def test_AR_191_should_not_snapshot_shadow_content_of_an_aria_hidden_display_contents_host(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-button style="display: contents" aria-hidden="true"><template shadowrootmode=open>Text<button>Save</button></template></my-button>
+  """
+    )
+    assert await page.locator("body").aria_snapshot() == ""
+
+
+async def test_AR_192_should_not_snapshot_shadow_content_of_a_visibility_hidden_display_contents_host(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-button style="display: contents; visibility: hidden"><template shadowrootmode=open>Text<button>Save</button></template></my-button>
+  """
+    )
+    assert await page.locator("body").aria_snapshot() == ""
+
+
+async def test_AR_193_should_not_snapshot_unslotted_children_of_a_display_contents_host(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-text style="display: contents"><template shadowrootmode=open><h1>Shadow</h1></template><button>Unslotted</button></my-text>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - heading "Shadow" [level=1]
+  """,
+    )
+
+
+async def test_AR_194_should_snapshot_a_display_contents_host_with_an_empty_slot(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <my-button role="button" style="display: contents"><template shadowrootmode=open><slot></slot></template></my-button>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - button
+  """,
+    )
+
+
+async def test_AR_202_should_not_snapshot_aria_hidden_text_of_a_display_contents_element(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <button>Save<span style="display: contents" aria-hidden="true">x</span></button>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - button "Save"
+  """,
+    )
+
+
+async def test_AR_203_should_not_snapshot_visibility_hidden_text_of_a_display_contents_element(
+    page: Page,
+) -> None:
+    await page.set_content(
+        """
+    <button>Save<span style="display: contents; visibility: hidden">x</span></button>
+  """
+    )
+    await check_and_match_snapshot(
+        page.locator("body"),
+        """
+    - button "Save"
+  """,
+    )

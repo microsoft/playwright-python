@@ -910,6 +910,65 @@ def test_ST_034_should_round_trip_typed_arrays_in_indexed_db(
     assert entries == [[name, name, "2,3"] for name in sorted(names)]
 
 
+def test_ST_035_should_round_trip_cyclic_and_shared_references_in_indexed_db(
+    page: Page, server: Server, context_factory: ContextFactory, tmp_path: Path
+) -> None:
+    page.goto(server.EMPTY_PAGE)
+    page.evaluate(
+        """() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('references', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('store');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const transaction = db.transaction('store', 'readwrite');
+      const store = transaction.objectStore('store');
+      const object = { name: 'object' };
+      object.self = object;
+      const array = ['array'];
+      array.push(array);
+      const child = { name: 'child' };
+      store.put(object, 'object');
+      store.put(array, 'array');
+      store.put({ first: child, second: child }, 'shared');
+      transaction.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      transaction.onerror = () => reject(transaction.error);
+    };
+  })"""
+    )
+    path = tmp_path / "storage-state.json"
+    page.context.storage_state(indexed_db=True, path=path)
+    context = context_factory(storage_state=path)
+    restored_page = context.new_page()
+    restored_page.goto(server.EMPTY_PAGE)
+    result = restored_page.evaluate(
+        """async () => {
+    const db = await new Promise((resolve, reject) => {
+      const request = indexedDB.open('references', 1);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result);
+    });
+    const transaction = db.transaction('store', 'readonly');
+    const store = transaction.objectStore('store');
+    transaction.oncomplete = () => db.close();
+    const [object, array, shared] = await Promise.all(['object', 'array', 'shared'].map(key => new Promise((resolve, reject) => {
+      const request = store.get(key);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    })));
+    return {
+      object: object.name === 'object' && object.self === object,
+      array: array[0] === 'array' && array[1] === array,
+      shared: shared.first.name === 'child' && shared.first === shared.second,
+    };
+  }"""
+    )
+    assert result == {"object": True, "array": True, "shared": True}
+
+
 def test_ST_033_should_read_indexed_db_values_in_the_encoding_of_older_versions(
     context_factory: ContextFactory, server: Server
 ) -> None:

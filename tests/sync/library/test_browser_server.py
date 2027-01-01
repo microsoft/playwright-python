@@ -24,7 +24,7 @@ from typing import Callable, Dict, List
 
 import pytest
 
-from playwright.sync_api import Browser, BrowserType, sync_playwright
+from playwright.sync_api import Browser, BrowserType, Error, sync_playwright
 
 
 @pytest.fixture
@@ -128,6 +128,27 @@ def test_BR_010_should_start_ws_server_with_host_port_and_produce_well_formed_en
         assert page.locator("h1").text_content() == "Hello via ws"
         page.close()
         browser2.close()
+        browser.unbind()
+
+    run_with_new_playwright(browser_name, launch_arguments, body)
+
+
+@pytest.mark.parametrize("host", ["localhost", "0.0.0.0"])
+def test_BR_011_should_refuse_web_pages_when_bound_to(
+    browser_name: str, launch_arguments: Dict, registry_dir: Path, host: str
+) -> None:
+    def body(browser_type: BrowserType, browser: Browser) -> None:
+        server_info = browser.bind("default", host=host, port=0)
+        endpoint = server_info["endpoint"].replace("0.0.0.0", "127.0.0.1")
+        for origin in [
+            "http://evil.com",
+            "http://localhost:1234",
+            "null",
+            "chrome-extension://abcdefgh",
+        ]:
+            with pytest.raises(Error) as exc_info:
+                browser_type.connect(endpoint, headers={"Origin": origin})
+            assert "403 Forbidden" in exc_info.value.message
         browser.unbind()
 
     run_with_new_playwright(browser_name, launch_arguments, body)

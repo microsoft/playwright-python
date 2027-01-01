@@ -316,6 +316,73 @@ def test_FE_014_should_support_www_authenticate_basic(
     request.dispose()
 
 
+def test_FE_194_should_send_basic_credentials_when_the_server_offers_other_schemes_first(
+    playwright: Playwright, server: Server
+) -> None:
+    def handle(request: TestServerRequest) -> None:
+        authorized = (
+            request.getHeader("authorization")
+            == "Basic " + base64.b64encode(b"user:pass").decode()
+        )
+        request.setResponseCode(200 if authorized else 401)
+        request.responseHeaders.setRawHeaders(
+            "WWW-Authenticate", ["Negotiate", "NTLM", 'Basic realm="site"']
+        )
+        request.finish()
+
+    server.set_route("/empty.html", handle)
+    request = playwright.request.new_context(
+        http_credentials={"username": "user", "password": "pass"}
+    )
+    response = request.get(server.EMPTY_PAGE)
+    assert response.status == 200
+    request.dispose()
+
+
+def test_FE_195_should_match_the_basic_scheme_case_insensitively(
+    playwright: Playwright, server: Server
+) -> None:
+    def handle(request: TestServerRequest) -> None:
+        authorized = (
+            request.getHeader("authorization")
+            == "Basic " + base64.b64encode(b"user:pass").decode()
+        )
+        request.setResponseCode(200 if authorized else 401)
+        request.setHeader("WWW-Authenticate", 'basic realm="site"')
+        request.finish()
+
+    server.set_route("/empty.html", handle)
+    request = playwright.request.new_context(
+        http_credentials={"username": "user", "password": "pass"}
+    )
+    response = request.get(server.EMPTY_PAGE)
+    assert response.status == 200
+    request.dispose()
+
+
+def test_FE_196_should_not_send_basic_credentials_when_only_the_realm_of_another_scheme_mentions_basic(
+    playwright: Playwright, server: Server
+) -> None:
+    authorization_headers = []
+
+    def handle(request: TestServerRequest) -> None:
+        authorization_headers.append(request.getHeader("authorization"))
+        request.setResponseCode(401)
+        request.setHeader(
+            "WWW-Authenticate", 'Digest realm="Not \\"this\\", Basic realm", nonce="1"'
+        )
+        request.finish()
+
+    server.set_route("/empty.html", handle)
+    request = playwright.request.new_context(
+        http_credentials={"username": "user", "password": "pass"}
+    )
+    response = request.get(server.EMPTY_PAGE)
+    assert response.status == 401
+    assert authorization_headers == [None]
+    request.dispose()
+
+
 def test_FE_015_should_support_http_credentials_send(
     playwright: Playwright, server: Server
 ) -> None:

@@ -3842,6 +3842,8 @@ scheme["PageGoForwardResult"] = t_object(
 )
 scheme["PageRequestGCParams"] = t_optional(t_object({}))
 scheme["PageRequestGCResult"] = t_optional(t_object({}))
+scheme["PageCrashForTestsParams"] = t_optional(t_object({}))
+scheme["PageCrashForTestsResult"] = t_optional(t_object({}))
 scheme["PageRegisterLocatorHandlerParams"] = t_object(
     {
         "selector": t_string,

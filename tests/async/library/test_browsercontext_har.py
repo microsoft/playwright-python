@@ -33,6 +33,24 @@ def echo_body(request: TestServerRequest) -> None:
     request.finish()
 
 
+async def test_HA_124_should_follow_a_har_subresource_redirect_with_a_fragment(
+    context: BrowserContext, assetdir: Path, tmp_path: Path
+) -> None:
+    har_path = tmp_path / "redirect.har"
+    har = (assetdir / "har-fulfill.har").read_text(encoding="utf-8")
+    har_path.write_text(
+        har.replace(
+            '"value": "http://no.playwright/script2.js"',
+            '"value": "http://no.playwright/script2.js#section"',
+        ),
+        encoding="utf-8",
+    )
+    await context.route_from_har(har_path)
+    page = await context.new_page()
+    await page.goto("http://no.playwright/")
+    assert await page.evaluate("window.value") == "foo"
+
+
 async def test_HA_068_should_context_route_from_har_matching_the_method_and_following_redirects(
     context: BrowserContext, assetdir: Path
 ) -> None:
