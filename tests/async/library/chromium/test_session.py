@@ -260,9 +260,10 @@ async def test_CD_052_should_work_with_new_browser_cdp_session(
 
 
 async def test_CD_060_should_emit_close_event_for_browser_cdp_session_when_browser_closes(
-    browser_type: BrowserType,
+    browser_type: BrowserType, launch_arguments: Dict
 ) -> None:
-    browser = await browser_type.launch()
+    # Python: Upstream injects the configured launch options.
+    browser = await browser_type.launch(**launch_arguments)
     try:
         session = await browser.new_browser_cdp_session()
         closed: List[CDPSession] = []
