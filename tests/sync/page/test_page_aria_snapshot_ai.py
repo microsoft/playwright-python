@@ -1027,6 +1027,58 @@ def test_AR_080_return_empty_snapshot_when_iframe_is_not_loaded(
     )
 
 
+def test_AR_181_should_snapshot_a_lazy_iframe_before_and_after_it_loads(
+    page: Page, server: Server
+) -> None:
+    serve_html(
+        server,
+        "/lazy-iframe.html",
+        '<h1>Title</h1><div style="height: 9000px"></div><iframe loading="lazy" src="/iframe-content.html"></iframe>',
+    )
+    serve_html(server, "/iframe-content.html", "<button>Inside frame</button>")
+    page.goto(server.PREFIX + "/lazy-iframe.html")
+    # Child frame timeouts return a partial snapshot, so disable the timeout to catch the wait.
+    snapshot = snapshot_for_ai(page, timeout=0)
+    assert 'heading "Title"' in snapshot
+    assert "- iframe" in snapshot
+    assert "Inside frame" not in snapshot
+    page.locator("iframe").scroll_into_view_if_needed()
+    expect(page.frame_locator("iframe").get_by_role("button")).to_have_text(
+        "Inside frame"
+    )
+    assert 'button "Inside frame"' in snapshot_for_ai(page)
+
+
+def test_AR_182_should_wait_for_an_iframe_that_is_still_loading(
+    page: Page, server: Server, browser_name: str
+) -> None:
+    if browser_name == "firefox":
+        pytest.skip(
+            "Firefox has an execution context in the initial empty document, so the snapshot does not wait"
+        )
+
+    def handle(request: TestServerRequest) -> None:
+        request.setHeader("Content-Type", "text/html")
+
+        def finish() -> None:
+            request.write(b"<button>Inside frame</button>")
+            request.finish()
+
+        reactor.callLater(1, finish)
+
+    server.set_route("/slow-iframe.html", handle)
+    page.goto(server.EMPTY_PAGE)
+    with page.expect_request("**/slow-iframe.html"):
+        page.evaluate(
+            """() => {
+      const iframe = document.createElement('iframe');
+      iframe.src = '/slow-iframe.html';
+      document.body.appendChild(iframe);
+    }"""
+        )
+    assert 'button "Inside frame"' in snapshot_for_ai(page)
+
+
 def test_AR_081_should_support_many_properties_on_iframes(page: Page) -> None:
     page.set_content(
         """
@@ -1408,3 +1460,51 @@ def test_AR_093_should_not_include_hidden_iframes(page: Page) -> None:
     )
     assert "Hidden" not in snapshot
     assert "None" not in snapshot
+
+
+def test_AR_183_should_respect_depth_limit_across_iframe_boundaries(page: Page) -> None:
+    page.set_content(
+        """
+    <nav>
+      <iframe srcdoc="<h3><a href='https://example.com'>Title</a></h3>">Your browser does not support iframes.</iframe>
+    </nav>
+  """
+    )
+    depth1 = snapshot_for_ai(page, depth=1)
+    assert_contains_yaml(
+        depth1,
+        """
+    - navigation [ref=e2]:
+      - iframe [ref=e3]
+  """,
+    )
+    assert "Your browser does not support iframes" not in depth1
+    assert "baseURI" not in depth1
+    assert "heading" not in depth1
+    depth2 = snapshot_for_ai(page, depth=2)
+    assert_contains_yaml(
+        depth2,
+        """
+    - navigation [ref=e2]:
+      - iframe [ref=e3]:
+        - /baseURI: about:blank
+        - heading "Title" [level=3] [ref=f1e2]
+  """,
+    )
+    assert "link" not in depth2
+
+
+def test_AR_196_should_snapshot_shadow_text_of_a_display_contents_host_in_ai_mode(
+    page: Page,
+) -> None:
+    page.set_content(
+        """
+    <my-text style="display: contents"><template shadowrootmode=open>Shadow text</template></my-text>
+  """
+    )
+    assert_contains_yaml(
+        snapshot_for_ai(page),
+        """
+    - generic [active] [ref=e1]: Shadow text
+  """,
+    )

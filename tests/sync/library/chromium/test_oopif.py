@@ -14,6 +14,7 @@
 
 """Port of tests/library/chromium/oopif.spec.ts."""
 
+import asyncio
 import json
 import os
 import time
@@ -28,6 +29,7 @@ from typing import (
 
 import pytest
 
+from playwright._impl._greenlets import wait_for_future
 from playwright.sync_api import (
     Browser,
     BrowserType,
@@ -37,7 +39,7 @@ from playwright.sync_api import (
     Route,
     expect,
 )
-from tests.server import Server, TestServerRequest, find_free_port
+from tests.server import Server, TestServerRequest, find_free_port, reactor
 
 from ...utils import Utils
 
@@ -754,3 +756,98 @@ def test_OO_030_should_detach_an_oopif_that_was_removed_right_after_it_went_cros
     while len(page.frames) != 1 and time.monotonic() < deadline:
         page.wait_for_timeout(100)
     assert len(page.frames) == 1
+
+
+def test_OO_031_should_preserve_replacement_oopif_sessions_during_old_session_cleanup(
+    page: Page, browser: Browser, server: Server
+) -> None:
+    page.goto(server.PREFIX + "/dynamic-oopif.html")
+    assert_oopif_count(browser, 1)
+    frame = page.frames[1]
+    hold_request = asyncio.ensure_future(server.wait_for_request("/hold"))
+    server.set_route("/hold", lambda request: None)
+    # The load handler for about:blank runs right after the frame goes back to the parent's process.
+    # It sends the frame to another process again, where it gets a replacement session.
+    # The synchronous request keeps the page there, so Playwright cannot dispose the old oopif session yet.
+    page.evaluate(
+        """url => {
+    const iframe = document.querySelector('iframe');
+    iframe.addEventListener('load', () => {
+      iframe.src = url;
+      const request = new XMLHttpRequest();
+      request.open('GET', '/hold', false);
+      request.send();
+    }, { once: true });
+    iframe.src = 'about:blank';
+  }""",
+        server.CROSS_PROCESS_PREFIX + "/empty.html",
+    )
+    wait_for_future(page._loop, page._dispatcher_fiber, hold_request)
+    request = hold_request.result()
+    # Python: a sync call must run the loop while polling a client-side property.
+    deadline = time.monotonic() + 10
+    while (
+        frame.url != server.CROSS_PROCESS_PREFIX + "/empty.html"
+        and time.monotonic() < deadline
+    ):
+        page.wait_for_timeout(100)
+    assert frame.url == server.CROSS_PROCESS_PREFIX + "/empty.html"
+    reactor.callFromThread(request.finish)
+    # The page answers Playwright in order, so the old session is disposed when this call returns.
+    page.evaluate("() => {}")
+    frame.evaluate("() => location.hash = 'after-swap'")
+    poll(lambda: frame.url, server.CROSS_PROCESS_PREFIX + "/empty.html#after-swap")
+    assert_oopif_count(browser, 1)
+
+
+def test_OO_032_should_detach_a_frame_that_was_removed_right_after_remote_to_local_transition(
+    page: Page, browser: Browser, server: Server
+) -> None:
+    page.goto(server.PREFIX + "/dynamic-oopif.html")
+    assert_oopif_count(browser, 1)
+    assert len(page.frames) == 2
+    # The load handler for about:blank runs right after the frame goes back to the parent's process,
+    # before Playwright disposes the oopif session.
+    page.evaluate(
+        """() => {
+    const iframe = document.querySelector('iframe');
+    iframe.addEventListener('load', () => iframe.remove(), { once: true });
+    iframe.src = 'about:blank';
+  }"""
+    )
+    # Python: a sync call must run the loop while polling a client-side property.
+    deadline = time.monotonic() + 10
+    while len(page.frames) != 1 and time.monotonic() < deadline:
+        page.wait_for_timeout(100)
+    assert len(page.frames) == 1
+
+
+def test_OO_033_should_navigate_a_frame_right_after_remote_to_local_transition(
+    page: Page, browser: Browser, server: Server, sync_gather: Callable
+) -> None:
+    page.goto(server.PREFIX + "/dynamic-oopif.html")
+    assert_oopif_count(browser, 1)
+    frame = page.frames[1]
+    hold_request = asyncio.ensure_future(server.wait_for_request("/hold"))
+    server.set_route("/hold", lambda request: None)
+    # The load handler for about:blank runs right after the frame goes back to the parent's process.
+    # The synchronous request keeps the page there, so Playwright cannot dispose the old oopif session yet.
+    page.evaluate(
+        """() => {
+    const iframe = document.querySelector('iframe');
+    iframe.addEventListener('load', () => {
+      const request = new XMLHttpRequest();
+      request.open('GET', '/hold', false);
+      request.send();
+    }, { once: true });
+    iframe.src = 'about:blank';
+  }"""
+    )
+    wait_for_future(page._loop, page._dispatcher_fiber, hold_request)
+    request = hold_request.result()
+    # Python: run the navigation and release in separate greenlets.
+    sync_gather(
+        lambda: frame.goto(server.EMPTY_PAGE),
+        lambda: reactor.callFromThread(request.finish),
+    )
+    assert frame.evaluate("() => '' + location.href") == server.EMPTY_PAGE

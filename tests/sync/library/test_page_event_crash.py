@@ -24,6 +24,7 @@ from typing import Any, Awaitable, Callable, List, Optional, TypeVar
 import pytest
 
 from playwright._impl._greenlets import wait_for_future
+from playwright._impl.utils.tasks import fire_and_forget
 from playwright.sync_api import Error, Page, expect
 from tests.server import Server
 
@@ -53,19 +54,12 @@ def before_each(browser_name: str, browser_channel: Optional[str]) -> None:
         )
     if browser_channel == "webkit-wsl":
         pytest.skip("WebKit on WSL is even slower than above ^^ - skipping for now")
-    if browser_name != "chromium":
-        pytest.skip(
-            "crashes the page with toImpl(page) (Page.crash), the Python client can not reach server internals"
-        )
 
 
 @pytest.fixture
-def crash(page: Page, browser_name: str) -> Callable[[], None]:
-    # The sync API can not start the navigation without waiting for it: crash()
-    # returns when the navigation to chrome://crash has failed.
+def crash(page: Page) -> Callable[[], None]:
     def do_crash() -> None:
-        if browser_name == "chromium":
-            error_of(lambda: page.goto("chrome://crash"))
+        fire_and_forget(page._impl_obj._channel.crashForTests())
 
     return do_crash
 

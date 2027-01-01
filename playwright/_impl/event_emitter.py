@@ -275,8 +275,13 @@ class EventEmitter:
         if not events:
             return
 
-        # not listening for removeListener, no need to emit
-        if events.get("removeListener") is None:
+        # Subclasses may override removeListener to update protocol subscriptions.
+        # Python: bound methods expose the underlying function through __func__.
+        if (
+            events.get("removeListener") is None
+            and getattr(self.remove_listener, "__func__", None)
+            is EventEmitter.remove_listener
+        ):
             if type is None:
                 self._events = {}
                 self._events_count = 0

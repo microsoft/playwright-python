@@ -20,6 +20,7 @@ import pytest
 
 from playwright.sync_api import (
     Browser,
+    BrowserType,
     CDPSession,
     Error,
     Page,
@@ -260,3 +261,17 @@ def test_CD_052_should_work_with_new_browser_cdp_session(
     page.close()
 
     session.detach()
+
+
+def test_CD_060_should_emit_close_event_for_browser_cdp_session_when_browser_closes(
+    browser_type: BrowserType,
+) -> None:
+    browser = browser_type.launch()
+    try:
+        session = browser.new_browser_cdp_session()
+        closed: List[CDPSession] = []
+        session.on("close", closed.append)
+        browser.close()
+        assert closed == [session]
+    finally:
+        browser.close()

@@ -156,7 +156,7 @@ def test_RO_153_should_work_with_glob() -> None:
     assert glob_to_regex("[a-z]").pattern == r"^\[a-z\]$"
     assert (
         glob_to_regex("$^+.\\*()|\\?\\{\\}\\[\\]").pattern
-        == r"^\$\^\+\.\*\(\)\|\?\{\}\[\]$"
+        == r"^\$(?:\^|%5E)\+\.\*\(\)\|\?(?:\{|%7B)(?:\}|%7D)\[\]$"
     )
 
     assert url_matches(None, "http://playwright.dev/", "http://playwright.dev")
@@ -230,6 +230,16 @@ def test_RO_153_should_work_with_glob() -> None:
         None, "http://example.com/search?q=cafe", "**/search?q=caf\u00e9"
     )
     assert url_matches(None, "data:text/html,hello world", "**hello world")
+
+    assert url_matches(None, "http://example.com/a%5Ebfoo", "**/a^b*")
+    assert url_matches(None, "http://example.com/a%5E%60%7Bb%7Dfoo", r"**/a^`\{b\}*")
+    assert url_matches(None, "http://example.com/a^`{b}foo", r"**/a^`\{b\}*")
+    assert url_matches(
+        None, "http://example.com/a%5E%60%7Bb%7Dfoo", r"http://example.com/a^`\{b\}*"
+    )
+    assert not url_matches(
+        None, "http://example.com/a%5E%60%7Bc%7Dfoo", r"**/a^`\{b\}*"
+    )
 
     assert url_matches(None, "https://localhost:3000/?a=b", "**/?a=b")
     assert url_matches(None, "https://localhost:3000/?a=b", "**?a=b")

@@ -21,6 +21,7 @@ import pytest
 
 from playwright.async_api import (
     Browser,
+    BrowserType,
     CDPSession,
     Error,
     Page,
@@ -256,3 +257,17 @@ async def test_CD_052_should_work_with_new_browser_cdp_session(
     await page.close()
 
     await session.detach()
+
+
+async def test_CD_060_should_emit_close_event_for_browser_cdp_session_when_browser_closes(
+    browser_type: BrowserType,
+) -> None:
+    browser = await browser_type.launch()
+    try:
+        session = await browser.new_browser_cdp_session()
+        closed: List[CDPSession] = []
+        session.on("close", closed.append)
+        await browser.close()
+        assert closed == [session]
+    finally:
+        await browser.close()

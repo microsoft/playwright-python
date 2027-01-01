@@ -39,7 +39,7 @@ from playwright.async_api import (
     Route,
     expect,
 )
-from tests.server import Server, TestServerRequest, find_free_port
+from tests.server import Server, TestServerRequest, find_free_port, reactor
 
 from ...utils import Utils
 
@@ -773,3 +773,93 @@ async def test_OO_030_should_detach_an_oopif_that_was_removed_right_after_it_wen
         return len(page.frames)
 
     await poll(frame_count, 1)
+
+
+async def test_OO_031_should_preserve_replacement_oopif_sessions_during_old_session_cleanup(
+    page: Page, browser: Browser, server: Server
+) -> None:
+    await page.goto(server.PREFIX + "/dynamic-oopif.html")
+    await assert_oopif_count(browser, 1)
+    frame = page.frames[1]
+    hold_request = server.wait_for_request("/hold")
+    server.set_route("/hold", lambda request: None)
+    # The load handler for about:blank runs right after the frame goes back to the parent's process.
+    # It sends the frame to another process again, where it gets a replacement session.
+    # The synchronous request keeps the page there, so Playwright cannot dispose the old oopif session yet.
+    await page.evaluate(
+        """url => {
+    const iframe = document.querySelector('iframe');
+    iframe.addEventListener('load', () => {
+      iframe.src = url;
+      const request = new XMLHttpRequest();
+      request.open('GET', '/hold', false);
+      request.send();
+    }, { once: true });
+    iframe.src = 'about:blank';
+  }""",
+        server.CROSS_PROCESS_PREFIX + "/empty.html",
+    )
+    request = await hold_request
+
+    async def frame_url() -> str:
+        return frame.url
+
+    await poll(frame_url, server.CROSS_PROCESS_PREFIX + "/empty.html")
+    reactor.callFromThread(request.finish)
+    # The page answers Playwright in order, so the old session is disposed when this call returns.
+    await page.evaluate("() => {}")
+    await frame.evaluate("() => location.hash = 'after-swap'")
+    await poll(frame_url, server.CROSS_PROCESS_PREFIX + "/empty.html#after-swap")
+    await assert_oopif_count(browser, 1)
+
+
+async def test_OO_032_should_detach_a_frame_that_was_removed_right_after_remote_to_local_transition(
+    page: Page, browser: Browser, server: Server
+) -> None:
+    await page.goto(server.PREFIX + "/dynamic-oopif.html")
+    await assert_oopif_count(browser, 1)
+    assert len(page.frames) == 2
+    # The load handler for about:blank runs right after the frame goes back to the parent's process,
+    # before Playwright disposes the oopif session.
+    await page.evaluate(
+        """() => {
+    const iframe = document.querySelector('iframe');
+    iframe.addEventListener('load', () => iframe.remove(), { once: true });
+    iframe.src = 'about:blank';
+  }"""
+    )
+
+    async def frame_count() -> int:
+        return len(page.frames)
+
+    await poll(frame_count, 1)
+
+
+async def test_OO_033_should_navigate_a_frame_right_after_remote_to_local_transition(
+    page: Page, browser: Browser, server: Server
+) -> None:
+    await page.goto(server.PREFIX + "/dynamic-oopif.html")
+    await assert_oopif_count(browser, 1)
+    frame = page.frames[1]
+    hold_request = server.wait_for_request("/hold")
+    server.set_route("/hold", lambda request: None)
+    # The load handler for about:blank runs right after the frame goes back to the parent's process.
+    # The synchronous request keeps the page there, so Playwright cannot dispose the oopif session yet.
+    await page.evaluate(
+        """() => {
+    const iframe = document.querySelector('iframe');
+    iframe.addEventListener('load', () => {
+      const request = new XMLHttpRequest();
+      request.open('GET', '/hold', false);
+      request.send();
+    }, { once: true });
+    iframe.src = 'about:blank';
+  }"""
+    )
+    request = await hold_request
+    goto_promise = asyncio.create_task(frame.goto(server.EMPTY_PAGE))
+    # Python: start the coroutine before releasing the request.
+    await asyncio.sleep(0)
+    reactor.callFromThread(request.finish)
+    await goto_promise
+    assert await frame.evaluate("() => '' + location.href") == server.EMPTY_PAGE

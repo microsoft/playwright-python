@@ -23555,15 +23555,6 @@ class Tracing(SyncBase):
         Start tracing. Disposing the returned `Disposable` stops tracing without saving the trace, similarly to calling
         `tracing.stop()` without a path.
 
-        **NOTE** You probably want to
-        [enable tracing in your config file](https://playwright.dev/docs/api/class-testoptions#test-options-trace) instead
-        of using `Tracing.start`.
-
-        The `context.tracing` API captures browser operations and network activity, but it doesn't record test assertions
-        (like `expect` calls). We recommend
-        [enabling tracing through Playwright Test configuration](https://playwright.dev/docs/api/class-testoptions#test-options-trace),
-        which includes those assertions and provides a more complete trace for debugging test failures.
-
         **Usage**
 
         ```py

@@ -27,9 +27,6 @@ from tests.server import Server
 async def test_LC_001_should_affect_accept_language_header_smoke(
     browser: Browser,
     server: Server,
-    browser_name: str,
-    is_mac: bool,
-    is_frozen_webkit: bool,
 ) -> None:
     context = await browser.new_context(locale="fr-CH")
     page = await context.new_page()
@@ -38,13 +35,7 @@ async def test_LC_001_should_affect_accept_language_header_smoke(
     request = request_info.value
     accept_language = request.getHeader("accept-language")
     assert accept_language
-    # WebKit on macOS reduces the language in the same way as Safari.
-    expected = (
-        "fr-FR"
-        if browser_name == "webkit" and is_mac and not is_frozen_webkit
-        else "fr-CH"
-    )
-    assert accept_language[0:5] == expected
+    assert accept_language[0:5] == "fr-CH"
     await context.close()
 
 
@@ -193,8 +184,6 @@ async def test_LC_010_should_propagate_locale_to_workers(
     browser: Browser,
     browser_name: str,
     server: Server,
-    is_mac: bool,
-    is_frozen_webkit: bool,
 ) -> None:
     context = await browser.new_context(locale="ru-RU")
     page = await context.new_page()
@@ -225,11 +214,7 @@ async def test_LC_010_should_propagate_locale_to_workers(
     else:
         assert msg.text == "locale:ru-RU"
         assert languages.text == "languages:ru-RU"
-    # WebKit on macOS reduces the language in the same way as Safari.
-    if browser_name == "webkit" and is_mac and not is_frozen_webkit:
-        assert request.getHeader("accept-language") == "ru"
-    else:
-        assert "ru-RU" in (request.getHeader("accept-language") or "")
+    assert "ru-RU" in (request.getHeader("accept-language") or "")
     await context.close()
 
 

@@ -74,14 +74,12 @@ BT-013      passes __testHookBeforeCreateBrowser, a JS function, as a launch opt
 BT-014      launch({ process }) passes an untyped Node.js object as an option; Python's launch() takes only its documented keywords.
 # library/chromium/chromium
 CR-032      toImpl(browser)._connection._sessions is a server internal; the Python client can not reach it.
-CR-047      Disables focus emulation through toImpl(page).delegate._mainFrameSession._client, a server CDP session that the Python client can not reach; another CDP session cannot turn off its focus emulation.
+CR-047      Passes the undocumented __testHookNoFocusEmulation context option, which is not in the Python API.
 # library/chromium/connect-over-cdp
 CD-005      toImpl(cdpBrowser).options.artifactsDir is a server internal; the Python client can not reach it.
 CD-030      toImpl(cdpBrowser)._isBrowserCollocatedWithServer is a server internal; the Python client can not reach it.
 CD-032      toImpl(frame).evaluateExpression() in the utility world is a server internal; the Python client can not reach it.
 CD-036      connectOverCDP(transport) takes a server ConnectionTransport object (WebSocketTransport), which only the in-process Node.js client can pass.
-# library/chromium/oopif
-OO-031      Replaces toImpl(page).delegate._sessionForFrame(...).dispose and checks the server's _sessions map; the Python client can not reach these server internals.
 # library/chromium/session
 CD-041      page.coverage (startJSCoverage/stopJSCoverage) is JavaScript-only; it is not in the Python API.
 # library/debugger
@@ -103,8 +101,9 @@ DO-019      download.createReadStream() is not in the Python API.
 FE-028      Uses playwright._instrumentation.runBeforeCreateRequestContext(), an internal hook of the Node.js client that @playwright/test uses to fill context options; Python has no such hook.
 FE-036      Calls response[util.inspect.custom](), the Node.js console formatter of the JavaScript client; Python's APIResponse has its own one-line __repr__ instead.
 FE-046      Checks that the JavaScript client calls the data object's toJSON() synchronously, before its first await; Python has no toJSON() and a coroutine does not run until it is awaited.
+FE-193      Checks Node.js process warning events in the in-process server; the Python client cannot listen to the driver's process events.
 # library/har
-HA-115      Replaces the server-side response.internalBody through toImpl(context) to hold response bodies during HAR flush; the Python client can not reach server internals.
+HA-115      Passes __testHookAfterHarResponseBody, a JavaScript function, as a context option; only an in-process server can receive it.
 # library/launcher
 BT-018      playwright.errors is JavaScript-only (docs langs: js); Python exports TimeoutError from the module.
 BT-020      passes __testHookGracefullyClose, a JS function, as a launch option; only an in-process server can receive it.
@@ -121,7 +120,7 @@ NE-130      Tests utils.httpRequest and Node.js dns module behavior inside playw
 # library/page-clock
 CK-048      Calls clock.runFor(0.5); Python's Clock.run_for takes int | str (the docs type ticks as long|string), so a fractional tick count cannot be passed.
 # library/page-event-crash
-ER-024      Emits server-side CDP lifecycle events and reads the server frame manager through toImpl(page); the Python client can not reach these server internals.
+ER-024      Reads the server frame manager through toImpl(page); the Python client cannot reach these server internals.
 library/proxy-pattern               Tests parsePattern() of the Node.js utils bundle (SOCKS proxy pattern matcher), an internal with no Python API.
 # library/screenshot
 SS-080      Uses the __testHookBeforeScreenshot screenshot option, a JavaScript function that the server calls; upstream skips it in driver mode ('test hooks are not available in driver mode').
@@ -133,6 +132,8 @@ SI-007      needs the stallOnClose launch hook: __testHookGracefullyClose is a J
 SI-008      needs the stallOnClose launch hook: __testHookGracefullyClose is a JavaScript function in the launch options, which the Python client cannot send to the driver; the SIGINT + SIGTERM kill runs in the signal handlers of the Node.js process that launched the browser (the driver, which does not get the signals sent to the Python process).
 SI-009      needs the stallOnClose launch hook: __testHookGracefullyClose is a JavaScript function in the launch options, which the Python client cannot send to the driver; the SIGTERM + SIGINT kill runs in the signal handlers of the Node.js process that launched the browser (the driver, which does not get the signals sent to the Python process); in Python the first SIGTERM already ends the process.
 library/slowmo                      Hooks the server's DispatcherConnection._doSlowMo through toImpl to check that slowMo runs once; server internals are not reachable from Python.
+# library/tracing
+TR-001      Passes __testHookAfterHarResponseBody, a JavaScript function, as a context option; only an in-process server can receive it.
 # library/video
 VI-002      recordVideo: {} (recording without a dir) can not be expressed in Python: the options are flattened, and record_video_dir is what turns recording on.
 # page/expect-boolean

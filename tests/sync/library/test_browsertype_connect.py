@@ -34,6 +34,7 @@ from playwright._impl._driver import compute_driver_executable
 from playwright._impl._greenlets import wait_for_future
 from playwright._impl._sync_base import EventContextManager
 from playwright._impl._sync_base import mapping as api_mapping
+from playwright._impl.utils.tasks import race
 from playwright.sync_api import (
     Browser,
     BrowserType,
@@ -1883,7 +1884,7 @@ def test_BT_105_run_server_should_exit_when_stdin_closes(
     assert server.exit_code() == 0
 
 
-def test_BT_108_run_server_should_accept_only_the_host_headers_from_allowed_hosts(
+def test_BT_108_run_server_should_accept_the_host_headers_from_allowed_hosts(
     connect: Callable[..., Browser],
 ) -> None:
     server = RunServer(allowed_hosts=["playwright:3000", "pw.example.com"])
@@ -1895,10 +1896,60 @@ def test_BT_108_run_server_should_accept_only_the_host_headers_from_allowed_host
     with pytest.raises(Error) as host_error:
         connect(server.ws_endpoint, headers={"Host": "other:3000"})
     assert "403 Forbidden" in host_error.value.message
-    # The list replaces the default one.
-    with pytest.raises(Error) as default_host_error:
-        connect(server.ws_endpoint)
-    assert "403 Forbidden" in default_host_error.value.message
+    assert (
+        'Host "other:3000" is not allowed. To allow it, add "other" to --allowed-hosts.'
+        in host_error.value.message
+    )
+    # The list adds to the default one.
+    browser = connect(server.ws_endpoint)
+    browser.close()
+    server.close()
+
+
+@pytest.mark.parametrize("host", ["localhost", "0.0.0.0"])
+def test_BT_115_run_server_should_refuse_web_pages_on(
+    page: Page, server: Server, host: str
+) -> None:
+    run_server = RunServer(host=host, allowed_hosts=["*"])
+    page.goto(server.EMPTY_PAGE)
+    result = page.evaluate(
+        """url => new Promise(f => {
+      const ws = new window.WebSocket(url);
+      ws.onopen = () => f('open');
+      ws.onerror = () => f('error');
+    })""",
+        run_server.ws_endpoint.replace("0.0.0.0", "127.0.0.1"),
+    )
+    assert result == "error"
+    run_server.close()
+
+
+def test_BT_116_run_server_should_accept_any_host_header_on_all_interfaces(
+    connect: Callable[..., Browser],
+) -> None:
+    server = RunServer(host="0.0.0.0")
+    ws_endpoint = server.ws_endpoint.replace("0.0.0.0", "127.0.0.1")
+    browser = connect(ws_endpoint, headers={"Host": "playwright:3000"})
+    browser.close()
+    server.close()
+
+
+def test_BT_117_run_server_should_refuse_all_kinds_of_web_page_origins(
+    connect: Callable[..., Browser],
+) -> None:
+    server = RunServer()
+    for origin in [
+        "http://evil.com",
+        "http://localhost:3000",
+        "null",
+        "file://",
+        "chrome-extension://abcdefgh",
+        "vscode-webview://abcdefgh",
+    ]:
+        with pytest.raises(Error) as exc_info:
+            connect(server.ws_endpoint, headers={"Origin": origin})
+        assert "403 Forbidden" in exc_info.value.message
+        assert f'Web pages from "{origin}" are not allowed.' in exc_info.value.message
     server.close()
 
 
@@ -1974,3 +2025,119 @@ def test_BT_111_should_only_listen_for_exposed_network_connections_on_loopback(
     with pytest.raises(ConnectionRefusedError):
         with socket.create_connection((address, port)):
             pass
+
+
+def test_BT_112_should_strip_access_key_headers_case_insensitively_on_redirect(
+    connect: Callable[..., Browser],
+    server: Server,
+    playwright: Playwright,
+    sync_gather: Callable,
+) -> None:
+    upgrade_promise = server.wait_for_upgrade()
+    request_promise = server.wait_for_web_socket_connection_request()
+    failure_promise: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+    server.once_web_socket_connection(lambda ws: ws.sendClose())
+
+    def do_connect() -> Any:
+        try:
+            return connect(
+                f"ws://localhost:{server.PORT}/ws-redirect",
+                headers={
+                    "X-Access-Key": "secret",
+                    "Authorization": "Bearer token",
+                    "X-Custom": "keep",
+                },
+            )
+        except Error as error:
+            failure_promise.set_exception(error)
+            return error
+
+    def redirect() -> Any:
+        wait = asyncio.ensure_future(race([upgrade_promise, failure_promise]))
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, wait)
+        upgrade = wait.result()
+        # Python: complete the redirected handshake that wait_for_upgrade holds.
+        redirected_upgrade = server.wait_for_upgrade()
+        upgrade.socket.write(
+            f"HTTP/1.1 302 Found\r\nLocation: ws://localhost:{server.PORT}/ws\r\nContent-Length: 0\r\n\r\n"
+        )
+        upgrade.socket.destroy()
+        wait = asyncio.ensure_future(race([redirected_upgrade, failure_promise]))
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, wait)
+        wait.result().do_upgrade()
+        wait = asyncio.ensure_future(race([request_promise, failure_promise]))
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, wait)
+        request = wait.result()
+        assert "x-access-key" not in request.headers
+        assert "authorization" not in request.headers
+        assert request.headers["x-custom"] == "keep"
+        return request
+
+    sync_gather(do_connect, redirect)
+    if failure_promise.done():
+        failure_promise.exception()
+
+
+def test_BT_113_should_resolve_relative_location_header_on_redirect(
+    connect: Callable[..., Browser],
+    server: Server,
+    playwright: Playwright,
+    sync_gather: Callable,
+) -> None:
+    upgrade_promise = server.wait_for_upgrade()
+    request_promise = server.wait_for_web_socket_connection_request()
+    failure_promise: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+    server.once_web_socket_connection(lambda ws: ws.sendClose())
+
+    def do_connect() -> Any:
+        try:
+            return connect(f"ws://localhost:{server.PORT}/ws-redirect")
+        except Error as error:
+            failure_promise.set_exception(error)
+            return error
+
+    def redirect() -> Any:
+        wait = asyncio.ensure_future(race([upgrade_promise, failure_promise]))
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, wait)
+        upgrade = wait.result()
+        # Python: complete the redirected handshake that wait_for_upgrade holds.
+        redirected_upgrade = server.wait_for_upgrade()
+        upgrade.socket.write(
+            "HTTP/1.1 302 Found\r\nLocation: /ws\r\nContent-Length: 0\r\n\r\n"
+        )
+        upgrade.socket.destroy()
+        wait = asyncio.ensure_future(race([redirected_upgrade, failure_promise]))
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, wait)
+        wait.result().do_upgrade()
+        wait = asyncio.ensure_future(race([request_promise, failure_promise]))
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, wait)
+        request = wait.result()
+        assert request.path == "/ws"
+        return request
+
+    sync_gather(do_connect, redirect)
+    if failure_promise.done():
+        failure_promise.exception()
+
+
+def test_BT_114_should_report_http_error_on_redirect_without_location_header(
+    connect: Callable[..., Browser],
+    server: Server,
+    playwright: Playwright,
+    sync_gather: Callable,
+) -> None:
+    upgrade_promise = server.wait_for_upgrade()
+
+    def do_connect() -> Error:
+        with pytest.raises(Error) as exc_info:
+            connect(f"ws://localhost:{server.PORT}/ws-redirect")
+        return exc_info.value
+
+    def redirect() -> None:
+        wait_for_future(playwright._loop, playwright._dispatcher_fiber, upgrade_promise)
+        upgrade = upgrade_promise.result()
+        upgrade.socket.write("HTTP/1.1 302 Found\r\nContent-Length: 0\r\n\r\n")
+        upgrade.socket.destroy()
+
+    error, _ = sync_gather(do_connect, redirect)
+    assert "302 Found" in error.message

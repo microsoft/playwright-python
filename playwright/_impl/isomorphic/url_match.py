@@ -37,16 +37,15 @@ URLMatch = Union[str, Pattern[str], Callable[[str], bool]]
 escaped_chars = {"$", "^", "+", ".", "*", "(", ")", "|", "\\", "?", "{", "}", "[", "]"}
 
 # URLs hold these characters percent-encoded, except in opaque paths such as data:.
-encoded_chars = re.compile(r'[ "<>\u0080-\U0010ffff]')
+encoded_chars = re.compile(r'[ "<>^`{}\u0080-\U0010ffff]')
 
 
 def literal_to_regex_pattern(char: str) -> str:
-    if char in escaped_chars:
-        return "\\" + char
+    escaped = "\\" + char if char in escaped_chars else char
     # Python: an unpaired surrogate is not well-formed Unicode.
     if encoded_chars.search(char) and not 0xD800 <= ord(char) <= 0xDFFF:
-        return f"(?:{char}|{quote(char, safe='')})"
-    return char
+        return f"(?:{escaped}|{quote(char, safe='')})"
+    return escaped
 
 
 def glob_to_regex_pattern(glob: str) -> str:

@@ -131,69 +131,6 @@ def decode_image(data: bytes) -> Image.Image:
         return image.convert("RGBA")
 
 
-async def test_TR_001_should_collect_trace_with_resources_but_no_js(
-    context: BrowserContext,
-    page: Page,
-    server: Server,
-    assetdir: Path,
-    tmp_path: Path,
-) -> None:
-    # Python: the driver is out of process, so the in-process internalBody hook
-    # and its fetchedBodies checks do not apply (mode !== 'default' upstream).
-    await context.tracing.start(screenshots=True, snapshots=True)
-    await page.goto(server.PREFIX + "/frames/frame.html")
-    await page.set_content("<button>Click</button>")
-    await page.click('"Click"')
-    await page.mouse.move(20, 20)
-    await page.mouse.dblclick(30, 30)
-    await page.keyboard.insert_text("abc")
-    await page.goto(server.PREFIX + "/input/fileupload.html")
-    await page.locator('input[type="file"]').set_input_files(
-        assetdir / "file-to-upload.txt"
-    )
-    input = await page.query_selector('input[type="file"]')
-    assert input
-    await input.set_input_files(assetdir / "file-to-upload.txt")
-    await page.add_locator_handler(page.locator("dialog"), lambda: None)
-    await page.add_locator_handler(page.locator("dialog"), lambda: None)
-    await page.remove_locator_handler(page.locator("dialog"))
-    await page.wait_for_timeout(2000)  # Give it some time to produce screenshots.
-    await page.close()
-    await context.tracing.stop(path=tmp_path / "trace.zip")
-
-    trace = parse_trace_raw(tmp_path / "trace.zip")
-    events = trace.events
-    assert events[0]["type"] == "context-options"
-    assert trace.actions == [
-        f"Navigate {server.HOST}/frames/frame.html",
-        "Set content",
-        """Click locator('text="Click"')""",
-        "Mouse move",
-        "Double click",
-        'Insert "abc"',
-        f"Navigate {server.HOST}/input/fileupload.html",
-        """Set input files locator('input[type="file"]')""",
-        """Query selector locator('input[type="file"]')""",
-        "Set input files",
-        """Register locator handler locator('dialog')""",
-        """Register locator handler locator('dialog')""",
-        "Unregister locator handler",
-        "Wait for timeout",
-        "Close page",
-    ]
-
-    assert any(e["type"] == "frame-snapshot" for e in events)
-    assert any(e["type"] == "screencast-frame" for e in events)
-    style = resource_snapshot(events, "style.css")
-    assert style
-    assert style["snapshot"]["response"]["content"]["_file"]
-    script = resource_snapshot(events, "script.js")
-    assert script
-    assert "_file" not in script["snapshot"]["response"]["content"]
-    assert script["snapshot"]["response"]["bodySize"] > 0
-    assert script["snapshot"]["response"]["headersSize"] > 0
-
-
 async def test_TR_002_should_use_the_correct_title_for_event_driven_callbacks(
     context: BrowserContext, page: Page, server: Server, tmp_path: Path
 ) -> None:

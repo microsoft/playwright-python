@@ -19,10 +19,11 @@ import asyncio
 import os
 import re
 import sys
-from typing import Any, AsyncGenerator, Awaitable, Callable, List, Optional
+from typing import Any, Awaitable, Callable, Optional
 
 import pytest
 
+from playwright._impl.utils.tasks import fire_and_forget
 from playwright.async_api import Error, Page, expect
 from tests.server import Server
 
@@ -43,25 +44,14 @@ def before_each(browser_name: str, browser_channel: Optional[str]) -> None:
         )
     if browser_channel == "webkit-wsl":
         pytest.skip("WebKit on WSL is even slower than above ^^ - skipping for now")
-    if browser_name != "chromium":
-        pytest.skip(
-            "crashes the page with toImpl(page) (Page.crash), the Python client can not reach server internals"
-        )
 
 
 @pytest.fixture
-async def crash(
-    page: Page, browser_name: str
-) -> AsyncGenerator[Callable[[], None], None]:
-    tasks: List["asyncio.Task[Any]"] = []
-
+def crash(page: Page) -> Callable[[], None]:
     def do_crash() -> None:
-        if browser_name == "chromium":
-            tasks.append(asyncio.create_task(error_of(page.goto("chrome://crash"))))
+        fire_and_forget(page._impl_obj._channel.crashForTests())
 
-    yield do_crash
-    for task in tasks:
-        await task
+    return do_crash
 
 
 async def test_ER_014_should_emit_crash_event_when_page_crashes(

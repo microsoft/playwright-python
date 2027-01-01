@@ -174,9 +174,12 @@ class RunServer:
         artifacts_dir: Optional[Union[str, Path]] = None,
         unsafe: bool = False,
         allowed_hosts: Optional[List[str]] = None,
+        host: Optional[str] = None,
     ) -> None:
         node, cli = compute_driver_executable()
         command = [node, cli, "run-server"]
+        if host is not None:
+            command.append(f"--host={host}")
         if mode == "extension":
             command.append("--mode=extension")
         if artifacts_dir:

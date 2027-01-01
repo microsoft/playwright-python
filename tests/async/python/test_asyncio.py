@@ -24,11 +24,32 @@ from typing import Dict
 
 import pytest
 
-from playwright._impl.event_emitter import EventEmitter
+from playwright._impl.event_emitter import EventEmitter, Listener
 from playwright._impl.utils.tasks import wait_for_next_task
 from playwright.async_api import Error, Page, async_playwright
 from tests.server import Server
 from tests.utils import TARGET_CLOSED_ERROR_MESSAGE
+
+
+async def test_remove_all_listeners_should_call_overridden_remove_listener() -> None:
+    removed = []
+
+    class SubscribedEmitter(EventEmitter):
+        def remove_listener(self, type: str, listener: Listener) -> EventEmitter:
+            removed.append(type)
+            return super().remove_listener(type, listener)
+
+    emitter = SubscribedEmitter()
+    emitter.on("event", lambda: None)
+    emitter.on("event", lambda: None)
+    emitter.remove_all_listeners("event")
+    assert removed == ["event", "event"]
+    assert emitter.listener_count("event") == 0
+
+    emitter.on("other", lambda: None)
+    emitter.remove_all_listeners()
+    assert removed == ["event", "event", "other"]
+    assert emitter.event_names() == []
 
 
 async def test_task_boundary_should_not_wait_for_unrelated_work() -> None:
